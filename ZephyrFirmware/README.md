@@ -67,6 +67,11 @@ git clone https://github.com/kokke/tiny-bignum-c.git
 rm -rf micro-ecc/.git tiny-AES-c/.git tiny-bignum-c/.git
 ``` 
 
+TODO 
+- micro-ecc commit 541b3a7
+- tiny-AES commit 2385675
+- tiny-bignum commit 2ffac69
+
 ## Building
 
 We include 3 variants of the nrf52832dk app, for more context see our paper TODO:
@@ -114,6 +119,14 @@ To exit the log, press (on Mac) `ctrl+A-K` and then `y`.
 
 Note that the log doesn't show previous messages, only prints the entries after running `screen ...`,
 hence to see the log from the start, you can press the reset button on the nRF52832 board.
+
+# Protocol adjustments
+
+## Adjusting parameters
+
+In Google's Find Hub protocol, the timestamp used for the EID derivation is masked, its lower 10 bits are set to 0, ensuring that keys rotate every `2^10 = 1024` seconds. 
+
+In order to test our functionality more efficiently, we set the number of masked bits `K = 4` and rotate keys every 16 seconds. To adjust the frequency, you need to change `K` in `eid.c` and `ROTATION_PERIOD_SECONDS` in the respective `main_*.c` file.
 
 ## Known Issues
 

@@ -10,15 +10,19 @@
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/addr.h>
 
+#include "eid.h"
+
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 
 // This is the advertisement key / EID. Change it to your own EID.
-const char *eid_string = "INSERT_YOUR_ADVERTISEMENT_KEY_HERE";
+// const char *eid_string = "INSERT_YOUR_ADVERTISEMENT_KEY_HERE";
+const char *eik_string = "ca2f70c8fbbe8dbe68388dfeb36c953110d25203b83f1c8cdc259780cd1ca803";
+
 
 /* --- MAC rotation modification --- */
 #define ROTATION_COUNTER_MAX 96
 #define ROTATION_PERIOD_MINUTES 1
-#define ROTATION_PERIOD_SECONDS 30
+#define ROTATION_PERIOD_SECONDS 16
 
 static uint8_t rotation_counter = 0;
 
@@ -49,26 +53,37 @@ typedef struct __attribute__((packed)) {
 } fmdn_service_data_t;
 
 fmdn_flags_data_t fmdn_flags_data = {.flags_data = 0x06};
-fmdn_service_data_t fmdn_service_data = {.service_uuid = 0xFEAA, .frame_type = 0x41, .hashed_flags = 0x0, .extra_counter = 0x0};
+fmdn_service_data_t fmdn_service_data = {.service_uuid = 0xFEAA, .frame_type = 0x41, .hashed_flags = 0x0};
 
 static const struct bt_data adv_data[] = {
     BT_DATA(BT_DATA_FLAGS, (unsigned char *)&fmdn_flags_data, sizeof(fmdn_flags_data)),
     BT_DATA(BT_DATA_SVC_DATA16, (unsigned char *)&fmdn_service_data, sizeof(fmdn_service_data)),
 };
 
-static void advance_extra_byte(uint8_t counter) {
+static void rotate_ad(uint8_t *eik, uint8_t counter) {
   int err;
+
   fmdn_service_data.extra_counter = counter;
-  err = bt_le_adv_update_data(adv_data, ARRAY_SIZE(adv_data), NULL, 0);
-  if (err) { 
-    LOG_ERR("advance_extra_byte failed (err %d)", err); 
+  
+  uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
+  err = generate_eid(eik, timestamp, fmdn_service_data.eid);
+  if (err) {
+    LOG_ERR("EID generation failed (err %d)\n", err);
+    return;
   }
+
+  // For debugging
+  char eid_hex[41];
+  bin2hex(fmdn_service_data.eid, 20, eid_hex, sizeof(eid_hex));
+  LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
 }
 
 int main(void) {
   int err;
+  uint8_t eik[32];
 
-  hex_string_to_bytes(eid_string, fmdn_service_data.eid, 20);
+  hex_string_to_bytes(eik_string, eik, 32);
+  rotate_ad(eik, rotation_counter);
 
   err = bt_enable(NULL);
   if (err) {
@@ -92,8 +107,12 @@ int main(void) {
   }
 
   while(1) {
-    k_sleep(K_MINUTES(ROTATION_PERIOD_MINUTES));
+    k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
     rotation_counter = (rotation_counter + 1) % ROTATION_COUNTER_MAX;
-    advance_extra_byte(rotation_counter);
+    rotate_ad(eik, rotation_counter);
+    err = bt_le_adv_update_data(adv_data, ARRAY_SIZE(adv_data), NULL, 0);
+    if (err) { 
+      LOG_ERR("advance_extra_byte failed (err %d)", err); 
+    }
   }
 }

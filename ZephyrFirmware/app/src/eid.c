@@ -11,7 +11,7 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h> 
 
-#define K 10
+#define K 4
 #define CURVE_LEN  21
 #define BN_HEX (BN_ARRAY_SIZE * WORD_SIZE * 2)
 
@@ -65,6 +65,7 @@ int generate_eid(const uint8_t eik[32], uint32_t timestamp, uint8_t eid[20]) {
     uint8_t pk[40];
 
     calculate_r(eik, timestamp, r);
+    
 
     if (!uECC_compute_public_key(r, pk, uECC_secp160r1())) {
       return -1;

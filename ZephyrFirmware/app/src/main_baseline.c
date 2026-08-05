@@ -12,13 +12,16 @@
 
 #include "eid.h"
 
-#define ROTATION_PERIOD_SECONDS 1024 
+// #define ROTATION_PERIOD_SECONDS 1024 
+#define ROTATION_PERIOD_SECONDS 16 
+#define ROTATION_COUNTER_MAX 96
 
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 
 // This is the advertisement key / EID. Change it to your own EID.
 // const char *eid_string = "INSERT_YOUR_ADVERTISEMENT_KEY_HERE";
 const char *eik_string = "ca2f70c8fbbe8dbe68388dfeb36c953110d25203b83f1c8cdc259780cd1ca803";
+static uint8_t rotation_counter = 0;
 
 void hex_string_to_bytes(const char *hex, uint8_t *bytes, size_t len) {
   for (size_t i = 0; i < len; i++) {
@@ -54,38 +57,57 @@ static const struct bt_data adv_data[] = {
 
 };
 
+static void rotate_ad(uint8_t *eik, uint8_t counter) {
+  int err;
+
+  uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
+  err = generate_eid(eik, timestamp, fmdn_service_data.eid);
+  if (err) {
+    LOG_ERR("EID generation failed (err %d)\n", err);
+    return;
+  }
+
+  // For debugging
+  char eid_hex[41];
+  bin2hex(fmdn_service_data.eid, 20, eid_hex, sizeof(eid_hex));
+  LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
+}
+
 int main(void) {
   int err;
   uint8_t eik[32];
-  uint8_t eid[20];
-  char eid_hex[41];
 
   hex_string_to_bytes(eik_string, eik, 32);
+  rotate_ad(eik, rotation_counter);
 
-  for (int i = 0; i<100; i++) {
-    uint32_t timestamp = i * ROTATION_PERIOD_SECONDS;
-    err = generate_eid(eik, timestamp, eid);
-    if (err) {
-      LOG_ERR("EID generation failed (err %d)\n", err);
-      return -1;
-    }
-    bin2hex(eid, sizeof(eid), eid_hex, sizeof(eid_hex));
-    LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
+  err = bt_enable(NULL);
+  if (err) {
+    LOG_ERR("Bluetooth init failed (err %d)\n", err);
+    return 0;
   }
 
-  // // hex_string_to_bytes(eid_string, fmdn_service_data.eid, 20);
+  printk("Bluetooth initialized\n");
 
-  // err = bt_enable(NULL);
-  // if (err) {
-  //   LOG_ERR("Bluetooth init failed (err %d)\n", err);
-  //   return 0;
-  // }
+  bt_addr_le_t addr;
+  size_t count = 1;
+  bt_id_get(&addr, &count);
+  char mac_addr[BT_ADDR_LE_STR_LEN];
+  bt_addr_le_to_str(&addr, mac_addr, sizeof(mac_addr));
+  LOG_INF("MAC address: %s", mac_addr);
 
-  // printk("Bluetooth initialized\n");
+  err = bt_le_adv_start(&adv_param, adv_data, ARRAY_SIZE(adv_data), NULL, 0);
+  if (err) {
+    LOG_ERR("Advertising failed to start (err %d)", err);
+    return 0;
+  }
 
-  // err = bt_le_adv_start(&adv_param, adv_data, ARRAY_SIZE(adv_data), NULL, 0);
-  // if (err) {
-  //   LOG_ERR("Advertising failed to start (err %d)", err);
-  //   return 0;
-  // }
+  while(1) {
+    k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
+    rotation_counter = (rotation_counter + 1) % ROTATION_COUNTER_MAX;
+    rotate_ad(eik, rotation_counter);
+    err = bt_le_adv_update_data(adv_data, ARRAY_SIZE(adv_data), NULL, 0);
+    if (err) { 
+      LOG_ERR("advance_extra_byte failed (err %d)", err); 
+    }
+  }
 }

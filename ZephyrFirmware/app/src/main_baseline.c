@@ -1,4 +1,7 @@
 #include <stddef.h>
+#include <string.h>
+#include <uECC.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/types.h>
@@ -7,10 +10,15 @@
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/hci.h>
 
+#include "eid.h"
+
+#define ROTATION_PERIOD_SECONDS 1024 
+
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 
 // This is the advertisement key / EID. Change it to your own EID.
-const char *eid_string = "INSERT_YOUR_ADVERTISEMENT_KEY_HERE";
+// const char *eid_string = "INSERT_YOUR_ADVERTISEMENT_KEY_HERE";
+const char *eik_string = "ca2f70c8fbbe8dbe68388dfeb36c953110d25203b83f1c8cdc259780cd1ca803";
 
 void hex_string_to_bytes(const char *hex, uint8_t *bytes, size_t len) {
   for (size_t i = 0; i < len; i++) {
@@ -48,20 +56,36 @@ static const struct bt_data adv_data[] = {
 
 int main(void) {
   int err;
+  uint8_t eik[32];
+  uint8_t eid[20];
+  char eid_hex[41];
 
-  hex_string_to_bytes(eid_string, fmdn_service_data.eid, 20);
+  hex_string_to_bytes(eik_string, eik, 32);
 
-  err = bt_enable(NULL);
-  if (err) {
-    LOG_ERR("Bluetooth init failed (err %d)\n", err);
-    return 0;
+  for (int i = 0; i<100; i++) {
+    uint32_t timestamp = i * ROTATION_PERIOD_SECONDS;
+    err = generate_eid(eik, timestamp, eid);
+    if (err) {
+      LOG_ERR("EID generation failed (err %d)\n", err);
+      return -1;
+    }
+    bin2hex(eid, sizeof(eid), eid_hex, sizeof(eid_hex));
+    LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
   }
 
-  printk("Bluetooth initialized\n");
+  // // hex_string_to_bytes(eid_string, fmdn_service_data.eid, 20);
 
-  err = bt_le_adv_start(&adv_param, adv_data, ARRAY_SIZE(adv_data), NULL, 0);
-  if (err) {
-    LOG_ERR("Advertising failed to start (err %d)", err);
-    return 0;
-  }
+  // err = bt_enable(NULL);
+  // if (err) {
+  //   LOG_ERR("Bluetooth init failed (err %d)\n", err);
+  //   return 0;
+  // }
+
+  // printk("Bluetooth initialized\n");
+
+  // err = bt_le_adv_start(&adv_param, adv_data, ARRAY_SIZE(adv_data), NULL, 0);
+  // if (err) {
+  //   LOG_ERR("Advertising failed to start (err %d)", err);
+  //   return 0;
+  // }
 }

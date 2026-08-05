@@ -218,3 +218,11 @@ __marimo__/
 .streamlit/secrets.toml
 
 .DS_Store
+ZephyrFirmware/.west/
+ZephyrFirmware/zephyr/
+ZephyrFirmware/bootloader/
+ZephyrFirmware/modules/
+ZephyrFirmware/tools/
+ZephyrFirmware/app/micro-ecc/
+ZephyrFirmware/app/tiny-AES-c/
+ZephyrFirmware/app/tiny-bignum-c/

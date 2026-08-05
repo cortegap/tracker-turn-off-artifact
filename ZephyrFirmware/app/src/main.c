@@ -1,4 +1,6 @@
 #include <stddef.h>
+#include <string.h>
+#include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/types.h>
@@ -6,11 +8,21 @@
 
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/hci.h>
+#include <zephyr/bluetooth/addr.h>
 
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 
 // This is the advertisement key / EID. Change it to your own EID.
 const char *eid_string = "INSERT_YOUR_ADVERTISEMENT_KEY_HERE";
+
+/* --- MAC rotation modification --- */
+#define ROTATION_COUNTER_MAX 96
+#define ROTATION_PERIOD_MINUTES 1
+#define ROTATION_PERIOD_SECONDS 30
+
+static bt_addr_le_t base_addr;
+static uint8_t rotation_counter = 0;
+static uint8_t adv_id;
 
 void hex_string_to_bytes(const char *hex, uint8_t *bytes, size_t len) {
   for (size_t i = 0; i < len; i++) {
@@ -43,8 +55,30 @@ fmdn_service_data_t fmdn_service_data = {.service_uuid = 0xFEAA, .frame_type = 0
 static const struct bt_data adv_data[] = {
     BT_DATA(BT_DATA_FLAGS, (unsigned char *)&fmdn_flags_data, sizeof(fmdn_flags_data)),
     BT_DATA(BT_DATA_SVC_DATA16, (unsigned char *)&fmdn_service_data, sizeof(fmdn_service_data)),
-
 };
+
+static int advance_counter(uint8_t counter) {
+  int err;
+  bt_addr_le_t addr;
+  char mac_addr[BT_ADDR_LE_STR_LEN];
+
+  memcpy(&addr, &base_addr, sizeof(addr));
+  addr.a.val[0] = base_addr.a.val[0] + counter;
+
+  err = bt_le_adv_stop();
+  if (err) { LOG_ERR("adv stop (err %d)", err); return err; }
+
+  err = bt_id_reset(adv_id, &addr, NULL);
+  if (err < 0) { LOG_ERR("id reset (err %d)", err); return err; }
+
+  err = bt_le_adv_start(&adv_param, adv_data, ARRAY_SIZE(adv_data), NULL, 0);
+  if (err) { LOG_ERR("adv start (err %d)", err); return err; }
+
+  bt_addr_le_to_str(&addr, mac_addr, sizeof(mac_addr));
+  LOG_INF("counter=%u , MAC address=%s", counter, mac_addr);
+  return 0;
+}
+
 
 int main(void) {
   int err;
@@ -59,9 +93,25 @@ int main(void) {
 
   printk("Bluetooth initialized\n");
 
+  bt_addr_le_copy(&base_addr, BT_ADDR_LE_ANY);
+  int id = bt_id_create(&base_addr, NULL); 
+  if (id < 0) { LOG_ERR("id create (err %d)", id); return 0; }
+  adv_id = (uint8_t)id;
+  adv_param.id = adv_id;
+
+  char mac_addr[BT_ADDR_LE_STR_LEN];
+  bt_addr_le_to_str(&base_addr, mac_addr, sizeof(mac_addr));
+  LOG_INF("MAC address: %s, id: %u", mac_addr, adv_id);
+
   err = bt_le_adv_start(&adv_param, adv_data, ARRAY_SIZE(adv_data), NULL, 0);
   if (err) {
     LOG_ERR("Advertising failed to start (err %d)", err);
     return 0;
+  }
+
+  while(1) {
+    k_sleep(K_MINUTES(ROTATION_PERIOD_MINUTES));
+    rotation_counter = (rotation_counter + 1) % ROTATION_COUNTER_MAX;
+    advance_counter(rotation_counter);
   }
 }

@@ -26,7 +26,7 @@ Nevertheless, for our experiments, we used a Nordic nRF52832 and a MacBook Pro w
 Clone the repository and change to the ZephyrFirmware directory:
 
 ```
-<!-- git clone git@github.com:TODO/tracker-turn-off-artifact.git -->
+git clone git@github.com:TODO/tracker-turn-off-artifact.git
 TODO -- instructions for anonymous submission
 cd ZephyrFirmware
 ```
@@ -51,24 +51,44 @@ west update --narrow
 Finalize the setup of `west`:
 
 ```
-west zephyr-export
 west packages pip --install
+west zephyr-export
 ```
 
 Install the Zephyr SDK following the [official instructions](https://docs.zephyrproject.org/latest/develop/getting_started/index.html#install-the-zephyr-sdk)
 
-## Building
-
-To build the app for the nRF52840dk:
+## Some more dependencies...
+- navigate to `ZephyrFirmware/app` and run 
 
 ```
-west build -p -b nrf52dk/nrf52832 app
+git clone https://github.com/kmackay/micro-ecc.git
+git clone https://github.com/kokke/tiny-AES-c.git
+git clone https://github.com/kokke/tiny-bignum-c.git
+rm -rf micro-ecc/.git tiny-AES-c/.git tiny-bignum-c/.git
+``` 
+
+## Building
+
+We include 3 variants of the nrf52832dk app, for more context see our paper TODO:
+* `baseline` - 
+* `mac_rotation` -
+* `extra_byte` -
+
+Additionally, we include `bw` = backwards compatible versions, which are compatible with real finder devices. In these variants, both the MAC and the EID are static and only implement the advertisements modifications; they do not implement the turn-off functionality. 
+* `baseline_bw` - same as https://github.com/leonboe1/GoogleFindMyTools/blob/d46e9528578015b51d3b84dd91bf8f16e9ab850f/ZephyrFirmware/app/src/main.c
+* `mac_rotation_bw` - 
+* `extra_byte_bw` -
+
+To build the app for the nrf52832dk:
+
+```
+west build -p -b nrf52dk/nrf52832 app -- -DVARIANT=<VARIANT_NAME>
 ```
 
 To build with UART logging:
 
 ```
-west build -p -b nrf52dk/nrf52832 app -- -DEXTRA_CONF_FILE=logging.conf
+west build -p -b nrf52dk/nrf52832 app -- -DVARIANT=<VARIANT_NAME> -DEXTRA_CONF_FILE=logging.conf
 ```
 
 ## Flashing
@@ -81,7 +101,7 @@ west flash -r jlink
 
 ## Checking the log
 
-If you compiled the code with `-- -DEXTRA_CONF_FILE=logging.conf`, you can find a port running
+If you compiled the code with `-DEXTRA_CONF_FILE=logging.conf`, you can find a port by running:
 ```
 ls /dev/tty.usbmodem* 
 ```

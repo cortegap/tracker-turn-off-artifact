@@ -25,6 +25,7 @@ const char *eik_string = "ca2f70c8fbbe8dbe68388dfeb36c953110d25203b83f1c8cdc2597
 #define ROTATION_PERIOD_SECONDS 16
 
 static uint8_t rotation_counter = 0;
+static bool finder_connected;
 
 void hex_string_to_bytes(const char *hex, uint8_t *bytes, size_t len) {
   for (size_t i = 0; i < len; i++) {
@@ -33,7 +34,7 @@ void hex_string_to_bytes(const char *hex, uint8_t *bytes, size_t len) {
 }
 
 struct bt_le_adv_param adv_param = {
-    .options = BT_LE_ADV_OPT_USE_IDENTITY,
+    .options = BT_LE_ADV_OPT_USE_IDENTITY | BT_LE_ADV_OPT_CONN,
     /* Advertising interval in 0.625ms steps: 3200*0.625ms=2s */
     .interval_min = 3200,
     .interval_max = 3200,
@@ -78,6 +79,39 @@ static void rotate_ad(uint8_t *eik, uint8_t counter) {
   LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
 }
 
+
+static void on_connected(struct bt_conn *conn, uint8_t err) {
+  if (err) {
+    LOG_ERR("connection failed (err %u)", err);
+    return;
+  }
+  LOG_INF("finder connected");
+  finder_connected = true;
+}
+
+static void	on_disconnected(struct bt_conn *conn, uint8_t reason) {
+  LOG_INF("finder disconnected: %u", reason);
+  finder_connected = false;
+}
+
+/* 
+ * Function needed to reconnect after the disconnect callback. 
+ * See issue & solution: https://github.com/zephyrproject-rtos/zephyr/issues/90111#issuecomment-3699366904 
+ */
+static void recycled_cb(void) {
+	LOG_INF("channel recycled");
+	int err = bt_le_adv_start(&adv_param, adv_data, ARRAY_SIZE(adv_data), NULL, 0);
+  if (err) {
+    LOG_ERR("adv restart failed (err %d)", err);
+  }
+}
+
+BT_CONN_CB_DEFINE(conn_callbacks) = {
+  .connected = on_connected,
+  .disconnected = on_disconnected,
+  .recycled = recycled_cb,
+};
+
 int main(void) {
   int err;
   uint8_t eik[32];
@@ -110,6 +144,10 @@ int main(void) {
     k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
     rotation_counter = (rotation_counter + 1) % ROTATION_COUNTER_MAX;
     rotate_ad(eik, rotation_counter);
+    if (finder_connected) {
+      LOG_INF("Finder still connected");
+      continue; 
+    } 
     err = bt_le_adv_update_data(adv_data, ARRAY_SIZE(adv_data), NULL, 0);
     if (err) { 
       LOG_ERR("advance_extra_byte failed (err %d)", err); 

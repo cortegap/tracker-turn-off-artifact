@@ -7,7 +7,7 @@ project(google_fmdn)
 # pick the firmware variant: 
 # -DVARIANT=baseline (default) | extra_byte | mac_rotation | baseline_bw | extra_byte_bw | mac_rotation_bw
 set(VARIANT "baseline" CACHE STRING "firmware variant to build")
-target_sources(app PRIVATE src/main_${VARIANT}.c src/eid.c)
+target_sources(app PRIVATE src/main_${VARIANT}.c src/eid.c src/dult_bt_anos_off.c)
 
 target_sources(app PRIVATE micro-ecc/uECC.c)  
 target_include_directories(app PRIVATE micro-ecc)

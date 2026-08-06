@@ -10,6 +10,7 @@
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/addr.h>
 
+#include "dult_bt_anos_off.h"
 #include "eid.h"
 
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
@@ -54,7 +55,7 @@ typedef struct __attribute__((packed)) {
 } fmdn_service_data_t;
 
 fmdn_flags_data_t fmdn_flags_data = {.flags_data = 0x06};
-fmdn_service_data_t fmdn_service_data = {.service_uuid = 0xFEAA, .frame_type = 0x41, .hashed_flags = 0x0};
+fmdn_service_data_t fmdn_service_data = {.service_uuid = 0xFEAA, .frame_type = 0x41, .hashed_flags = 0x01};
 
 static const struct bt_data adv_data[] = {
     BT_DATA(BT_DATA_FLAGS, (unsigned char *)&fmdn_flags_data, sizeof(fmdn_flags_data)),
@@ -126,6 +127,12 @@ int main(void) {
   }
 
   printk("Bluetooth initialized\n");
+
+  err = anos_init();
+  if (err) {
+    LOG_ERR("ANOS init failed (err %d)\n", err);
+    return 0;
+  }
 
   bt_addr_le_t addr;
   size_t count = 1;

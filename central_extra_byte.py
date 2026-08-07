@@ -62,10 +62,6 @@ async def ble_connect_turn_off(device: bleak.BLEDevice):
         unknown_devices[device.address]=set()
         connected_set.remove(device.address)
 
-
-'''
-    Using device.address as a proxy for MAC for now...
-'''
 def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.AdvertisementData):
     # Filtering by Google product to handle the extra bit
     if GOOGLE_UUID not in advertisement_data.service_data:
@@ -85,6 +81,7 @@ def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.Advert
         asyncio.create_task(ble_connect_play_sound(device))
     elif v == "2":
         connected_set.add(device.address)
+        # prepare_proof()
         asyncio.create_task(ble_connect_turn_off(device))
     else:
         unknown_devices[device.address]=set()

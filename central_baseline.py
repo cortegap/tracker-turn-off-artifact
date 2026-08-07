@@ -34,10 +34,7 @@ async def ble_connect(device: bleak.BLEDevice):
     finally:
         unknown_devices[device.address]=set()
         connected_set.remove(device.address)
-
-'''
-    Using device.address as a proxy for MAC for now...
-'''
+        
 def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.AdvertisementData):
     # Filtering by Google product for debugging/efficiency
     if GOOGLE_UUID not in advertisement_data.service_data:

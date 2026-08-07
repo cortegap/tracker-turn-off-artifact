@@ -10,13 +10,9 @@ We also detail the changes in CHANGELOG, also available in this directory.
 
 This code enables you to use a Zephyr-supported BLE device as a custom Google Find My Device tracker.
 It should support any board/chip with a BLE radio that is supported in Zephyr, for example:
+(TODO-- nordic license comment)
 
  - Nordic nRF5x
- - Silicon EFR32BG22
- - ST BlueNRG-LP
- - ESP32
- - Quectel BC68-GV
- - TTGO T-BEAM
 
 Nevertheless, for our experiments, we used a Nordic nRF52832 and a MacBook Pro with an Apple M5 chip, running Tahoe 26.5.2.
 (TODO -- keep statements above?)

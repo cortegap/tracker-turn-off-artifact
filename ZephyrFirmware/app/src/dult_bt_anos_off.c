@@ -25,14 +25,18 @@ LOG_MODULE_REGISTER(dult_bt_anos, CONFIG_APP_LOG_LEVEL);
 
 /* DULT opcodes for Non-owner control writes. */
 enum anos_chrc_non_owner_control_write_opcode {
-	ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_SOUND_START	= 0x300,
-	ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_SOUND_STOP	= 0x301,
+	ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_SOUND_START		= 0x300,
+	ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_SOUND_STOP			= 0x301,
+	ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_PROOF		= 0x500,
+	ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_SRV_ACK 	= 0x501,
 };
 
 /* DULT opcodes for Non-owner control indications. */
 enum anos_chrc_non_owner_control_indication_opcode {
 	ANOS_CHRC_NON_OWNER_CONTROL_INDICATION_OPCODE_COMMAND_RESPONSE		= 0x302,
 	ANOS_CHRC_NON_OWNER_CONTROL_INDICATION_OPCODE_SOUND_COMPLETED		= 0x303,
+	ANOS_CHRC_NON_OWNER_CONTROL_INDICATION_OPCODE_TURNOFF_SECRET 		= 0x502,
+	ANOS_CHRC_NON_OWNER_CONTROL_INDICATION_OPCODE_TURNOFF_COMPLETE		= 0x503,
 };
 
 /* DULT command response status. */
@@ -53,8 +57,19 @@ enum anos_sound_state {
 	ANOS_SOUND_STATE_STOP_REQUEST,
 };
 
+enum anos_turnoff_state {
+	ANOS_TURNOFF_STATE_IDLE,
+	ANOS_TURNOFF_STATE_PROOF_REQUEST,
+	ANOS_TURNOFF_STATE_PROOF_ACK,
+	ANOS_TURNOFF_STATE_SRV_REQUEST,
+	ANOS_TURNOFF_STATE_OFF,
+};
+
 #define ANOS_CHRC_OPCODE_LEN	sizeof(uint16_t)
-#define ANOS_CHRC_OPERAND_LEN_MAX (ANOS_CHRC_OPCODE_LEN + sizeof(uint16_t))
+#define TURNOFF_PROOF_LEN 82 
+#define TURNOFF_RESP_LEN 44 // 12B of tagID + 32B of EIK
+#define TURNOFF_SECRET_LEN 32
+#define ANOS_CHRC_OPERAND_LEN_MAX MAX(ANOS_CHRC_OPCODE_LEN + sizeof(uint16_t), TURNOFF_RESP_LEN)
 #define ANOS_CHRC_DATA_LEN_MAX	(ANOS_CHRC_OPCODE_LEN + ANOS_CHRC_OPERAND_LEN_MAX)
 #define ANOS_CHRC_INDICATION_LEN(_operand_len)	(ANOS_CHRC_OPCODE_LEN + (_operand_len))
 
@@ -66,8 +81,13 @@ K_MEM_SLAB_DEFINE_STATIC(indicate_params_slab, SLAB_BLOCK_SIZE, 6, SLAB_ALIGN);
 static const struct bt_gatt_attr *anos_chrc_indicate_attr;
 
 static enum anos_sound_state anos_sound_state;
+static enum anos_turnoff_state anos_turnoff_state;
+
 static struct bt_conn *sound_conn;
 static const struct dult_bt_anos_sound_cb *anos_sound_cb;
+
+static struct bt_conn *turnoff_conn;
+static const struct dult_bt_anos_turnoff_cb *anos_turnoff_cb;
 
 static bool is_mtu_sufficient(struct bt_conn *conn, uint16_t data_len)
 {
@@ -91,7 +111,8 @@ static void indicate_params_destroy_cb(struct bt_gatt_indicate_params *params)
 static int gatt_indicate(struct bt_conn *conn,
 			 const struct bt_gatt_attr *attr,
 			 const void *data,
-			 uint16_t data_len)
+			 uint16_t data_len, 
+			 bt_gatt_indicate_func_t func)
 {
 	int err;
 	struct bt_gatt_indicate_params *indicate_params;
@@ -110,7 +131,7 @@ static int gatt_indicate(struct bt_conn *conn,
 	*indicate_params = (struct bt_gatt_indicate_params) {
 		.uuid = NULL,
 		.attr = attr,
-		.func = NULL,
+		.func = func,
 		.destroy = indicate_params_destroy_cb,
 		.data = data,
 		.len = data_len,
@@ -139,7 +160,7 @@ static int command_response_send(struct bt_conn *conn, const struct bt_gatt_attr
 	net_buf_simple_add_le16(&buf, opcode_write);
 	net_buf_simple_add_le16(&buf, response_status);
 
-	return gatt_indicate(conn, attr, buf.data, buf.len);
+	return gatt_indicate(conn, attr, buf.data, buf.len, NULL);
 }
 
 static int sound_command_response_send(struct bt_conn *conn,
@@ -220,6 +241,63 @@ static int handle_sound_stop(struct bt_conn *conn,
 	return 0;
 }
 
+static int handle_turnoff_proof(struct bt_conn *conn, const struct bt_gatt_attr *attr, 
+			const uint8_t *proof, uint16_t proof_len) {
+
+	if (proof_len != TURNOFF_PROOF_LEN)
+    return command_response_send(conn, attr, ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_PROOF, ANOS_CHRC_CMD_RESPONSE_STATUS_INVALID_LENGTH);
+
+	enum anos_chrc_cmd_response_status response_status;
+
+	if (anos_turnoff_state != ANOS_TURNOFF_STATE_IDLE) {
+		response_status = ANOS_CHRC_CMD_RESPONSE_STATUS_INVALID_STATE;
+	} else {
+		response_status = ANOS_CHRC_CMD_RESPONSE_STATUS_SUCCESS;
+	}
+
+	if (response_status != ANOS_CHRC_CMD_RESPONSE_STATUS_SUCCESS) {
+		return command_response_send(conn, attr, ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_PROOF, response_status);
+	}
+
+	anos_turnoff_state = ANOS_TURNOFF_STATE_PROOF_REQUEST;
+	turnoff_conn = conn;
+
+	__ASSERT(anos_turnoff_cb && anos_turnoff_cb->verify_signature,
+		 "DULT ANOS: turnoff proof verification callback is not populated");
+
+	anos_turnoff_cb->verify_signature(proof, proof_len);
+
+	return 0;
+}
+
+static int handle_turnoff_secret(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			const uint8_t *secret, uint16_t secret_len) {
+
+	if (secret != TURNOFF_SECRET_LEN)
+    return command_response_send(conn, attr, ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_SRV_ACK, ANOS_CHRC_CMD_RESPONSE_STATUS_INVALID_LENGTH);
+
+	enum anos_chrc_cmd_response_status response_status;
+
+	if ((anos_turnoff_state != ANOS_TURNOFF_STATE_PROOF_ACK) || (turnoff_conn != conn)) {
+		response_status = ANOS_CHRC_CMD_RESPONSE_STATUS_INVALID_STATE;
+	} else {
+		response_status = ANOS_CHRC_CMD_RESPONSE_STATUS_SUCCESS;
+	}
+
+	if (response_status != ANOS_CHRC_CMD_RESPONSE_STATUS_SUCCESS) {
+		return command_response_send(conn, attr, ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_SRV_ACK, response_status);
+	}
+
+	anos_turnoff_state = ANOS_TURNOFF_STATE_SRV_REQUEST;
+
+	__ASSERT(anos_turnoff_cb && anos_turnoff_cb->verify_turnoff_ack,
+		 "DULT ANOS: turnoff secret check callback is not populated");
+
+	anos_turnoff_cb->verify_turnoff_ack(secret, secret_len);
+
+	return 0;
+}
+
 static inline void write_accessory_non_owner_exit_log(ssize_t res, struct bt_conn *conn)
 {
 	LOG_DBG("Accessory non-owner write: res=%d conn=%p", res, (void *)conn);
@@ -276,6 +354,8 @@ static ssize_t write_accessory_non_owner(struct bt_conn *conn,
 	int err = 0;
 	ssize_t res = len;
 	uint16_t opcode_write;
+	const uint8_t *turnoff_payload;
+	uint16_t turnoff_payload_len;
 
 	/* The Accessory Non-owner characteristic should be used to handle the GATT Write
 	 * operations and to send GATT indications.
@@ -289,7 +369,7 @@ static ssize_t write_accessory_non_owner(struct bt_conn *conn,
 		return res;
 	}
 
-	if (len != sizeof(opcode_write)) {
+	if (len < ANOS_CHRC_OPCODE_LEN) {
 		LOG_WRN("Invalid length: len=%" PRIu16 " (Accessory non-owner write)", len);
 		res = BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
 		write_accessory_non_owner_exit_log(res, conn);
@@ -299,14 +379,33 @@ static ssize_t write_accessory_non_owner(struct bt_conn *conn,
 	opcode_write = sys_get_le16(buf);
 	LOG_DBG("Received following opcode: %#05X (Accessory non-owner write)", opcode_write);
 
+	turnoff_payload = (const uint8_t *)buf + ANOS_CHRC_OPCODE_LEN;
+	turnoff_payload_len = len - ANOS_CHRC_OPCODE_LEN;
+
 	switch (opcode_write) {
         
 	case ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_SOUND_START:
+		if (turnoff_payload_len != 0) { 
+			err = -ENOTSUP; 
+			break;
+		}
 		err = handle_sound_start(conn, attr);
 		break;
 
 	case ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_SOUND_STOP:
+		if (turnoff_payload_len != 0) { 
+			err = -ENOTSUP; 
+			break;
+		}
 		err = handle_sound_stop(conn, attr);
+		break;
+
+	case ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_PROOF:
+		err = handle_turnoff_proof(conn, attr, turnoff_payload, turnoff_payload_len);
+		break;
+	
+	case ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_SRV_ACK:
+		err = handle_turnoff_secret(conn, attr, turnoff_payload, turnoff_payload_len);
 		break;
 
 	default:
@@ -332,11 +431,22 @@ static void sound_state_reset(void)
 	anos_sound_state = ANOS_SOUND_STATE_IDLE;
 }
 
+static void turnoff_state_reset(void)
+{
+	turnoff_conn = NULL;
+	anos_turnoff_state = ANOS_TURNOFF_STATE_IDLE;
+}
+
+
 static void disconnected(struct bt_conn *conn, uint8_t reason)
 {
 	if (conn == sound_conn) {
 		sound_state_reset();
-	}
+	} 
+
+	if (conn == turnoff_conn) {
+		turnoff_state_reset();
+	} 
 }
 
 BT_CONN_CB_DEFINE(beacon_actions_conn_callbacks) = {
@@ -375,7 +485,7 @@ static void sound_completed_indicate(struct bt_conn *conn, const struct bt_gatt_
 
 	net_buf_simple_add_le16(&buf, indication_opcode);
 
-	err = gatt_indicate(conn, attr, buf.data, buf.len);
+	err = gatt_indicate(conn, attr, buf.data, buf.len, NULL);
 	if (err) {
 		LOG_ERR("DULT ANOS: sound completed indicate: failed to send response: %d",
 			err);
@@ -413,6 +523,69 @@ void dult_bt_anos_sound_state_change_notify(bool active)
 	}
 }
 
+static void turnoff_done(struct bt_conn *conn, struct bt_gatt_indicate_params *params, uint8_t err)
+{
+    if (anos_turnoff_cb->power_off)
+        anos_turnoff_cb->power_off();
+}
+
+static void turnoff_proof_indicate(struct bt_conn *conn, const struct bt_gatt_attr *attr, const uint8_t *secret, size_t len) {
+
+	int err;
+	static const uint16_t indication_opcode = ANOS_CHRC_NON_OWNER_CONTROL_INDICATION_OPCODE_TURNOFF_SECRET;
+	// TODO - implement
+	// indication_payload = secret;
+	// NET_BUF_SIMPLE_DEFINE(buf, ANOS_CHRC_INDICATION_LEN(0));
+
+	// net_buf_simple_add_le16(&buf, indication_opcode);
+
+	err = gatt_indicate(conn, attr, buf.data, buf.len, NULL);
+	if (err) {
+		LOG_ERR("DULT ANOS: Verification success indicate: failed to send response: %d",
+			err);
+	}
+}
+
+static void turnoff_success_indicate(struct bt_conn *conn,
+				const struct bt_gatt_attr *attr) {
+
+	int err;
+	static const uint16_t indication_opcode = ANOS_CHRC_NON_OWNER_CONTROL_INDICATION_OPCODE_TURNOFF_COMPLETE;
+	NET_BUF_SIMPLE_DEFINE(buf, ANOS_CHRC_INDICATION_LEN(0));
+
+	net_buf_simple_add_le16(&buf, indication_opcode);
+
+	err = gatt_indicate(conn, attr, buf.data, buf.len, turnoff_done);
+	if (err) {
+		LOG_ERR("DULT ANOS: Verification success notification: failed to send response: %d",
+			err);
+	}
+}
+
+void dult_bt_anos_turnoff_proof_output(bool success, const uint8_t *secret, size_t len)
+{
+	if (anos_turnoff_state != ANOS_TURNOFF_STATE_PROOF_REQUEST) return;
+	if (success) {
+        anos_turnoff_state = ANOS_TURNOFF_STATE_PROOF_ACK;
+		turnoff_proof_indicate(turnoff_conn, anos_chrc_indicate_attr, secret, len);
+	} else {
+		command_response_send(turnoff_conn, anos_chrc_indicate_attr, ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_PROOF, ANOS_CHRC_CMD_RESPONSE_STATUS_INVALID_PARAM);
+		turnoff_state_reset();
+	}
+}
+
+void dult_bt_anos_turnoff_srv_secret_output(bool success)
+{
+	if (anos_turnoff_state != ANOS_TURNOFF_STATE_SRV_REQUEST) return;
+	if (success) {
+        anos_turnoff_state = ANOS_TURNOFF_STATE_OFF;
+		turnoff_success_indicate(turnoff_conn, anos_chrc_indicate_attr);
+	} else {
+		command_response_send(turnoff_conn, anos_chrc_indicate_attr, ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_SRV_ACK, ANOS_CHRC_CMD_RESPONSE_STATUS_INVALID_PARAM);
+		turnoff_state_reset();
+	}
+}
+
 void dult_bt_anos_sound_cb_register(const struct dult_bt_anos_sound_cb *cb)
 {
 	__ASSERT(!anos_sound_cb,
@@ -421,6 +594,16 @@ void dult_bt_anos_sound_cb_register(const struct dult_bt_anos_sound_cb *cb)
 		 "DULT ANOS: input callback structure with invalid parameters");
 
 	anos_sound_cb = cb;
+}
+
+void dult_bt_anos_turnoff_cb_register(const struct dult_bt_anos_turnoff_cb *cb)
+{
+	__ASSERT(!anos_turnoff_cb,
+		 "DULT ANOS: turnoff callback already registered");
+	__ASSERT(cb && cb->verify_signature && cb->verify_turnoff_ack,
+		 "DULT ANOS: input callback structure with invalid parameters");
+
+	anos_turnoff_cb = cb;
 }
 
 int dult_bt_anos_enable(void)
@@ -437,51 +620,4 @@ int dult_bt_anos_enable(void)
 	}
 
 	return 0;
-}
-
-int dult_bt_anos_reset(void)
-{
-	if (anos_sound_state != ANOS_SOUND_STATE_IDLE) {
-		/* Connection object cannot be NULL if we are not in the IDLE state at the
-		 * beginning of this function.
-		 */
-		__ASSERT_NO_MSG(sound_conn);
-
-		if (anos_sound_state == ANOS_SOUND_STATE_START_REQUEST) {
-			(void) sound_command_response_send(
-				sound_conn,
-				anos_chrc_indicate_attr,
-				true,
-				ANOS_CHRC_CMD_RESPONSE_STATUS_INVALID_STATE);
-		} else {
-			sound_completed_indicate(sound_conn, anos_chrc_indicate_attr);
-		}
-
-		sound_state_reset();
-	}
-
-	return 0;
-}
-
-static void sound_start(void)
-{
-    LOG_INF("Sound starting");
-    dult_bt_anos_sound_state_change_notify(true);
-}
-
-static void sound_stop(void)
-{
-    LOG_INF("Sound stopping");
-    dult_bt_anos_sound_state_change_notify(false);
-}
-
-static const struct dult_bt_anos_sound_cb sound_cb = {
-    .sound_start = sound_start,
-    .sound_stop  = sound_stop,
-};
-
-int anos_init(void)
-{
-	dult_bt_anos_sound_cb_register(&sound_cb);
-	return dult_bt_anos_enable();
 }

@@ -39,6 +39,18 @@ struct dult_bt_anos_sound_cb {
 	void (*sound_stop)(void);
 };
 
+/** @brief DULT Bluetooth ANOS turnoff callback structure. */
+struct dult_bt_anos_turnoff_cb {
+	/** Start signature verification. */
+	void (*verify_signature)(const uint8_t *proof, size_t len);
+
+	/** Check server secret. */
+	void (*verify_turnoff_ack)(const uint8_t *secret, size_t len);
+	
+	/** Turn off tracker. */
+	void (*power_off)(void);
+};
+
 /** @brief Register DULT Bluetooth ANOS sound callback structure.
  *
  *  @param cb Sound callback structure.

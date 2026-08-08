@@ -12,13 +12,15 @@
 
 #include "dult_bt_anos_off.h"
 #include "eid.h"
+#include "sha256.h"
 
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 
 // This is the advertisement key / EID. Change it to your own EID.
 // const char *eid_string = "INSERT_YOUR_ADVERTISEMENT_KEY_HERE";
 const char *eik_string = "ca2f70c8fbbe8dbe68388dfeb36c953110d25203b83f1c8cdc259780cd1ca803";
-
+const char *server_vk = "4e6e5bd884721777d9f06e20af6db02a8ab5cddaf83afc0e5ff9ac7e83f26f38";
+const char *tag_id = "S3R1AL_NUMBR";
 
 /* --- MAC rotation modification --- */
 #define ROTATION_COUNTER_MAX 96
@@ -80,6 +82,12 @@ static void rotate_ad(uint8_t *eik, uint8_t counter) {
   LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
 }
 
+static void rotate_key(uint8_t *eik) {
+  SHA256_CTX ctx;
+  sha256_init(&ctx);
+  sha256_update(&ctx, eik, 32);
+  sha256_final(&ctx, eik);
+}
 
 static void on_connected(struct bt_conn *conn, uint8_t err) {
   if (err) {
@@ -112,6 +120,48 @@ BT_CONN_CB_DEFINE(conn_callbacks) = {
   .disconnected = on_disconnected,
   .recycled = recycled_cb,
 };
+
+static void sound_start(void)
+{
+    LOG_INF("Sound starting");
+    dult_bt_anos_sound_state_change_notify(true);
+}
+
+static void sound_stop(void)
+{
+    LOG_INF("Sound stopping");
+    dult_bt_anos_sound_state_change_notify(false);
+}
+
+static void verify_signature(const uint8_t *proof, size_t len){
+  // TODO: implement
+}
+
+static void verify_turnoff_ack(const uint8_t *secret, size_t len){
+  // TODO: implement
+}
+
+static void power_off(){
+  // TODO: implement
+}
+
+static const struct dult_bt_anos_sound_cb sound_cb = {
+    .sound_start = sound_start,
+    .sound_stop  = sound_stop,
+};
+
+static const struct dult_bt_anos_turnoff_cb turnoff_cb = {
+    .verify_signature = verify_signature,
+    .verify_turnoff_ack = verify_turnoff_ack,
+	  .power_off = power_off,
+};
+
+int anos_init(void)
+{
+	dult_bt_anos_sound_cb_register(&sound_cb);
+	dult_bt_anos_turnoff_cb_register(&turnoff_cb);
+	return dult_bt_anos_enable();
+}
 
 int main(void) {
   int err;
@@ -150,6 +200,9 @@ int main(void) {
   while(1) {
     k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
     rotation_counter = (rotation_counter + 1) % ROTATION_COUNTER_MAX;
+    if (rotation_counter == 0) {
+      rotate_key(eik);
+    }
     rotate_ad(eik, rotation_counter);
     if (finder_connected) {
       LOG_INF("Finder still connected");

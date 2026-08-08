@@ -25,3 +25,6 @@ target_compile_definitions(app PRIVATE AES256=1)
 
 target_sources(app PRIVATE tiny-bignum-c/bn.c)
 target_include_directories(app PRIVATE tiny-bignum-c)
+
+target_sources(app PRIVATE crypto-algorithms/sha256.c)
+target_include_directories(app PRIVATE crypto-algorithms)

@@ -12,12 +12,15 @@
 
 #include "dult_bt_anos_off.h"
 #include "eid.h"
+#include "sha256.h"
 
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 
 // This is the advertisement key / EID. Change it to your own EID.
 // const char *eid_string = "INSERT_YOUR_ADVERTISEMENT_KEY_HERE";
 const char *eik_string = "ca2f70c8fbbe8dbe68388dfeb36c953110d25203b83f1c8cdc259780cd1ca803";
+const char *server_vk = "4e6e5bd884721777d9f06e20af6db02a8ab5cddaf83afc0e5ff9ac7e83f26f38";
+const char *tag_id = "S3R1AL_NUMBR";
 
 /* --- MAC rotation modification --- */
 #define ROTATION_COUNTER_MAX 96
@@ -78,6 +81,14 @@ static void rotate_ad(uint8_t *eik, uint8_t counter) {
   bin2hex(fmdn_service_data.eid, 20, eid_hex, sizeof(eid_hex));
   LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
 }
+
+static void rotate_key(uint8_t *eik) {
+  SHA256_CTX ctx;
+  sha256_init(&ctx);
+  sha256_update(&ctx, eik, 32);
+  sha256_final(&ctx, eik);
+}
+
 
 static void advance_counter(uint8_t counter) {
   int err;
@@ -201,6 +212,9 @@ int main(void) {
   while(1) {
     k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
     rotation_counter = (rotation_counter + 1) % ROTATION_COUNTER_MAX;
+    if (rotation_counter == 0) {
+      rotate_key(eik);
+    }
     rotate_ad(eik, rotation_counter);
     if (finder_connected) {
       LOG_INF("Finder still connected");

@@ -533,11 +533,10 @@ static void turnoff_proof_indicate(struct bt_conn *conn, const struct bt_gatt_at
 
 	int err;
 	static const uint16_t indication_opcode = ANOS_CHRC_NON_OWNER_CONTROL_INDICATION_OPCODE_TURNOFF_SECRET;
-	// TODO - implement
-	// indication_payload = secret;
-	// NET_BUF_SIMPLE_DEFINE(buf, ANOS_CHRC_INDICATION_LEN(0));
+	NET_BUF_SIMPLE_DEFINE(buf, ANOS_CHRC_INDICATION_LEN(TURNOFF_RESP_LEN));
 
-	// net_buf_simple_add_le16(&buf, indication_opcode);
+	net_buf_simple_add_le16(&buf, indication_opcode);
+	net_buf_simple_add_mem(&buf, secret, len);
 
 	err = gatt_indicate(conn, attr, buf.data, buf.len, NULL);
 	if (err) {

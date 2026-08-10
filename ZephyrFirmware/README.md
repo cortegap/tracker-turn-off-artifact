@@ -60,7 +60,8 @@ Install the Zephyr SDK following the [official instructions](https://docs.zephyr
 git clone https://github.com/kmackay/micro-ecc.git
 git clone https://github.com/kokke/tiny-AES-c.git
 git clone https://github.com/kokke/tiny-bignum-c.git
-rm -rf micro-ecc/.git tiny-AES-c/.git tiny-bignum-c/.git
+git clone https://github.com/B-Con/crypto-algorithms.git
+rm -rf micro-ecc/.git tiny-AES-c/.git tiny-bignum-c/.git crypto-algorithms/.git
 ``` 
 
 TODO 

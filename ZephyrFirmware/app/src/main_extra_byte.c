@@ -3,6 +3,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
+#include <zephyr/sys/poweroff.h>
 #include <zephyr/types.h>
 #include <zephyr/logging/log.h>
 
@@ -26,6 +27,10 @@ const char *tag_id = "S3R1AL_NUMBR";
 #define ROTATION_COUNTER_MAX 96
 #define ROTATION_PERIOD_MINUTES 1
 #define ROTATION_PERIOD_SECONDS 16
+
+#define TAG_ID_LEN 12
+#define EIK_LEN 32
+#define TURNOFF_RESP_LEN (TAG_ID_LEN + EIK_LEN)
 
 static uint8_t rotation_counter = 0;
 static bool finder_connected;
@@ -135,14 +140,23 @@ static void sound_stop(void)
 
 static void verify_signature(const uint8_t *proof, size_t len){
   // TODO: implement
+  LOG_HEXDUMP_INF(proof, len, "verifying proof");
+  uint8_t secret[TURNOFF_RESP_LEN];
+  memcpy(secret, tag_id, TAG_ID_LEN);
+  memcpy(secret + TAG_ID_LEN, eik_string, EIK_LEN); // NOTE -- not the rotating key, need to fix later
+  dult_bt_anos_turnoff_proof_output(true, secret, TURNOFF_RESP_LEN);
 }
 
 static void verify_turnoff_ack(const uint8_t *secret, size_t len){
   // TODO: implement
+  LOG_HEXDUMP_INF(secret, len, "verifying proof");
+  dult_bt_anos_turnoff_srv_secret_output(true);
 }
 
 static void power_off(){
-  // TODO: implement
+  LOG_INF("Will turnoff now");
+  bt_le_adv_stop();
+  sys_poweroff();
 }
 
 static const struct dult_bt_anos_sound_cb sound_cb = {

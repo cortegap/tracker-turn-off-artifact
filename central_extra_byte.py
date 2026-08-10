@@ -11,6 +11,9 @@ NON_OWNER_CHARACTERISTIC_UUID = "8e0c0001-1d68-fb92-bf61-48377421680e"
 SOUND_START = (0x0300).to_bytes(2, "little")
 SOUND_STOP = (0x0301).to_bytes(2, "little")
 
+TURNOFF_PROOF = (0x0500).to_bytes(2, "little")
+TURNOFF_SRV_ACK = (0x0501).to_bytes(2, "little")
+
 SERVER_SK_STR = "73865bdd0e6c7092eef21341e6602cdd53152d242fa7bb0c9eb6e001f504a09d"
 SERVER_SK = ecdsa.keys.SigningKey.from_string(bytes.fromhex(SERVER_SK_STR),ecdsa.curves.Ed25519)
 # SERVER_VK_STR = "4e6e5bd884721777d9f06e20af6db02a8ab5cddaf83afc0e5ff9ac7e83f26f38"
@@ -20,16 +23,16 @@ connected_set = set()
 unknown_devices = defaultdict(set)
 mac_to_idx_vector = {}
 
-def tt_encode(keys: list):
+def tt_encode_keys(keys: list):
     keys_str = "".join(keys)
     return keys_str.encode()
 
 def prepare_proof(mac_addr: str):
     keys_list = [pk for _, pk in sorted(unknown_devices[mac_addr], key=lambda i: i[0])]
-    keys_str = tt_encode(keys_list)
+    keys_str = tt_encode_keys(keys_list)
     signature = SERVER_SK.sign(keys_str)
     idx_string = "".join(mac_to_idx_vector[mac_addr])
-    idx_vec = hex(int(idx_string, 2))
+    idx_vec = int(idx_string, 2).to_bytes(24, 'little')
     proof = (mac_addr, idx_vec, signature)
     return proof
 
@@ -69,8 +72,11 @@ async def ble_connect_turn_off(device: bleak.BLEDevice):
             print(f'Client connection = {client.is_connected}')
             if client.services.get_service(DULT_SERVICE) is None:
                 return
-            print(unknown_devices[device.address])
-            print(mac_to_idx_vector[device.address])
+            await client.start_notify(NON_OWNER_CHARACTERISTIC_UUID, notification_callback)
+            await client.write_gatt_char(NON_OWNER_CHARACTERISTIC_UUID, SOUND_START, True)
+            
+            # print(unknown_devices[device.address])
+            # print(mac_to_idx_vector[device.address])
             '''
             TODO - implement
             '''
@@ -100,7 +106,7 @@ def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.Advert
     elif v == "2":
         connected_set.add(device.address)
         proof = prepare_proof(device.address)
-        asyncio.create_task(ble_connect_turn_off(device), proof)
+        asyncio.create_task(ble_connect_turn_off(device))
     else:
         unknown_devices[device.address]=set()
         return 

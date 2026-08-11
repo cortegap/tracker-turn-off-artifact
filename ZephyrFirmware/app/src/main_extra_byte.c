@@ -147,12 +147,6 @@ static void verify_signature(const uint8_t *proof, size_t len){
   dult_bt_anos_turnoff_proof_output(true, secret, TURNOFF_RESP_LEN);
 }
 
-static void verify_turnoff_ack(const uint8_t *secret, size_t len){
-  // TODO: implement
-  LOG_HEXDUMP_INF(secret, len, "verifying proof");
-  dult_bt_anos_turnoff_srv_secret_output(true);
-}
-
 static void power_off(){
   LOG_INF("Will turnoff now");
   bt_le_adv_stop();
@@ -166,7 +160,6 @@ static const struct dult_bt_anos_sound_cb sound_cb = {
 
 static const struct dult_bt_anos_turnoff_cb turnoff_cb = {
     .verify_signature = verify_signature,
-    .verify_turnoff_ack = verify_turnoff_ack,
 	  .power_off = power_off,
 };
 

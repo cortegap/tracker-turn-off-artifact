@@ -28,7 +28,6 @@ enum anos_chrc_non_owner_control_write_opcode {
 	ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_SOUND_START		= 0x300,
 	ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_SOUND_STOP			= 0x301,
 	ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_PROOF		= 0x500,
-	ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_SRV_ACK 	= 0x501,
 };
 
 /* DULT opcodes for Non-owner control indications. */
@@ -36,7 +35,6 @@ enum anos_chrc_non_owner_control_indication_opcode {
 	ANOS_CHRC_NON_OWNER_CONTROL_INDICATION_OPCODE_COMMAND_RESPONSE		= 0x302,
 	ANOS_CHRC_NON_OWNER_CONTROL_INDICATION_OPCODE_SOUND_COMPLETED		= 0x303,
 	ANOS_CHRC_NON_OWNER_CONTROL_INDICATION_OPCODE_TURNOFF_SECRET 		= 0x502,
-	ANOS_CHRC_NON_OWNER_CONTROL_INDICATION_OPCODE_TURNOFF_COMPLETE		= 0x503,
 };
 
 /* DULT command response status. */
@@ -60,15 +58,12 @@ enum anos_sound_state {
 enum anos_turnoff_state {
 	ANOS_TURNOFF_STATE_IDLE,
 	ANOS_TURNOFF_STATE_PROOF_REQUEST,
-	ANOS_TURNOFF_STATE_PROOF_ACK,
-	ANOS_TURNOFF_STATE_SRV_REQUEST,
 	ANOS_TURNOFF_STATE_OFF,
 };
 
 #define ANOS_CHRC_OPCODE_LEN	sizeof(uint16_t)
 #define TURNOFF_PROOF_LEN 82 
 #define TURNOFF_RESP_LEN 44 // 12B of tagID + 32B of EIK
-#define TURNOFF_SECRET_LEN 32
 #define ANOS_CHRC_OPERAND_LEN_MAX MAX(ANOS_CHRC_OPCODE_LEN + sizeof(uint16_t), TURNOFF_RESP_LEN)
 #define ANOS_CHRC_DATA_LEN_MAX	(ANOS_CHRC_OPCODE_LEN + ANOS_CHRC_OPERAND_LEN_MAX)
 #define ANOS_CHRC_INDICATION_LEN(_operand_len)	(ANOS_CHRC_OPCODE_LEN + (_operand_len))
@@ -270,34 +265,6 @@ static int handle_turnoff_proof(struct bt_conn *conn, const struct bt_gatt_attr 
 	return 0;
 }
 
-static int handle_turnoff_secret(struct bt_conn *conn, const struct bt_gatt_attr *attr,
-			const uint8_t *secret, uint16_t secret_len) {
-
-	if (secret_len != TURNOFF_SECRET_LEN)
-    return command_response_send(conn, attr, ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_SRV_ACK, ANOS_CHRC_CMD_RESPONSE_STATUS_INVALID_LENGTH);
-
-	enum anos_chrc_cmd_response_status response_status;
-
-	if ((anos_turnoff_state != ANOS_TURNOFF_STATE_PROOF_ACK) || (turnoff_conn != conn)) {
-		response_status = ANOS_CHRC_CMD_RESPONSE_STATUS_INVALID_STATE;
-	} else {
-		response_status = ANOS_CHRC_CMD_RESPONSE_STATUS_SUCCESS;
-	}
-
-	if (response_status != ANOS_CHRC_CMD_RESPONSE_STATUS_SUCCESS) {
-		return command_response_send(conn, attr, ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_SRV_ACK, response_status);
-	}
-
-	anos_turnoff_state = ANOS_TURNOFF_STATE_SRV_REQUEST;
-
-	__ASSERT(anos_turnoff_cb && anos_turnoff_cb->verify_turnoff_ack,
-		 "DULT ANOS: turnoff secret check callback is not populated");
-
-	anos_turnoff_cb->verify_turnoff_ack(secret, secret_len);
-
-	return 0;
-}
-
 static inline void write_accessory_non_owner_exit_log(ssize_t res, struct bt_conn *conn)
 {
 	LOG_DBG("Accessory non-owner write: res=%d conn=%p", res, (void *)conn);
@@ -402,10 +369,6 @@ static ssize_t write_accessory_non_owner(struct bt_conn *conn,
 
 	case ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_PROOF:
 		err = handle_turnoff_proof(conn, attr, turnoff_payload, turnoff_payload_len);
-		break;
-	
-	case ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_SRV_ACK:
-		err = handle_turnoff_secret(conn, attr, turnoff_payload, turnoff_payload_len);
 		break;
 
 	default:
@@ -538,25 +501,9 @@ static void turnoff_proof_indicate(struct bt_conn *conn, const struct bt_gatt_at
 	net_buf_simple_add_le16(&buf, indication_opcode);
 	net_buf_simple_add_mem(&buf, secret, len);
 
-	err = gatt_indicate(conn, attr, buf.data, buf.len, NULL);
-	if (err) {
-		LOG_ERR("DULT ANOS: Verification success indicate: failed to send response: %d",
-			err);
-	}
-}
-
-static void turnoff_success_indicate(struct bt_conn *conn,
-				const struct bt_gatt_attr *attr) {
-
-	int err;
-	static const uint16_t indication_opcode = ANOS_CHRC_NON_OWNER_CONTROL_INDICATION_OPCODE_TURNOFF_COMPLETE;
-	NET_BUF_SIMPLE_DEFINE(buf, ANOS_CHRC_INDICATION_LEN(0));
-
-	net_buf_simple_add_le16(&buf, indication_opcode);
-
 	err = gatt_indicate(conn, attr, buf.data, buf.len, turnoff_done);
 	if (err) {
-		LOG_ERR("DULT ANOS: Verification success notification: failed to send response: %d",
+		LOG_ERR("DULT ANOS: Verification success indicate: failed to send response: %d",
 			err);
 	}
 }
@@ -565,7 +512,7 @@ void dult_bt_anos_turnoff_proof_output(bool success, const uint8_t *secret, size
 {
 	if (anos_turnoff_state != ANOS_TURNOFF_STATE_PROOF_REQUEST) return;
 	if (success) {
-        anos_turnoff_state = ANOS_TURNOFF_STATE_PROOF_ACK;
+        anos_turnoff_state = ANOS_TURNOFF_STATE_OFF;
 		turnoff_proof_indicate(turnoff_conn, anos_chrc_indicate_attr, secret, len);
 	} else {
 		command_response_send(turnoff_conn, anos_chrc_indicate_attr, ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_PROOF, ANOS_CHRC_CMD_RESPONSE_STATUS_INVALID_PARAM);
@@ -573,17 +520,6 @@ void dult_bt_anos_turnoff_proof_output(bool success, const uint8_t *secret, size
 	}
 }
 
-void dult_bt_anos_turnoff_srv_secret_output(bool success)
-{
-	if (anos_turnoff_state != ANOS_TURNOFF_STATE_SRV_REQUEST) return;
-	if (success) {
-        anos_turnoff_state = ANOS_TURNOFF_STATE_OFF;
-		turnoff_success_indicate(turnoff_conn, anos_chrc_indicate_attr);
-	} else {
-		command_response_send(turnoff_conn, anos_chrc_indicate_attr, ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_SRV_ACK, ANOS_CHRC_CMD_RESPONSE_STATUS_INVALID_PARAM);
-		turnoff_state_reset();
-	}
-}
 
 void dult_bt_anos_sound_cb_register(const struct dult_bt_anos_sound_cb *cb)
 {

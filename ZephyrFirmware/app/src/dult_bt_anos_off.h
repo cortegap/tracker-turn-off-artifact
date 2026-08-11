@@ -80,12 +80,6 @@ void dult_bt_anos_turnoff_cb_register(const struct dult_bt_anos_turnoff_cb *cb);
  */
 void dult_bt_anos_turnoff_proof_output(bool success, const uint8_t *secret, size_t len);
 
-/** @brief Notify the Bluetooth ANOS module about the secret verification.
- *
- *  @param success True when the secret verification succeeded.
- *                False: otherwise.
- */
-void dult_bt_anos_turnoff_srv_secret_output(bool success);
 
 /** @brief Enable DULT Bluetooth ANOS.
  *

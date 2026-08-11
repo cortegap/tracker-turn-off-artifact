@@ -226,3 +226,4 @@ ZephyrFirmware/tools/
 ZephyrFirmware/app/micro-ecc/
 ZephyrFirmware/app/tiny-AES-c/
 ZephyrFirmware/app/tiny-bignum-c/
+ZephyrFirmware/app/crypto-algorithms/

@@ -6,6 +6,7 @@
 #include <zephyr/sys/poweroff.h>
 #include <zephyr/types.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/logging/log_ctrl.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/hci.h>
@@ -148,8 +149,9 @@ static void verify_signature(const uint8_t *proof, size_t len){
 }
 
 static void power_off(){
-  LOG_INF("Will turnoff now");
   bt_le_adv_stop();
+  LOG_INF("Will turnoff now");
+  log_panic();
   sys_poweroff();
 }
 

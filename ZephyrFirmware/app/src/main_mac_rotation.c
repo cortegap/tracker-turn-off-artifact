@@ -1,10 +1,12 @@
 #include <stddef.h>
 #include <string.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/poweroff.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/types.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/logging/log_ctrl.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/hci.h>
@@ -26,6 +28,10 @@ const char *tag_id = "S3R1AL_NUMBR";
 #define ROTATION_COUNTER_MAX 96
 #define ROTATION_PERIOD_MINUTES 1
 #define ROTATION_PERIOD_SECONDS 16
+
+#define TAG_ID_LEN 12
+#define EIK_LEN 32
+#define TURNOFF_RESP_LEN (TAG_ID_LEN + EIK_LEN)
 
 static bt_addr_le_t base_addr;
 static uint8_t rotation_counter = 0;
@@ -171,6 +177,50 @@ BT_CONN_CB_DEFINE(conn_callbacks) = {
   .recycled = recycled_cb,
 };
 
+static void sound_start(void)
+{
+    LOG_INF("Sound starting");
+    dult_bt_anos_sound_state_change_notify(true);
+}
+
+static void sound_stop(void)
+{
+    LOG_INF("Sound stopping");
+    dult_bt_anos_sound_state_change_notify(false);
+}
+
+static void verify_signature(const uint8_t *proof, size_t len){
+  // TODO: implement
+  LOG_HEXDUMP_INF(proof, len, "verifying proof");
+  uint8_t secret[TURNOFF_RESP_LEN];
+  memcpy(secret, tag_id, TAG_ID_LEN);
+  memcpy(secret + TAG_ID_LEN, eik_string, EIK_LEN); // NOTE -- not the rotating key, need to fix later
+  dult_bt_anos_turnoff_proof_output(true, secret, TURNOFF_RESP_LEN);
+}
+
+static void power_off(){
+  bt_le_adv_stop();
+  LOG_INF("Will turnoff now");
+  log_panic();
+  sys_poweroff();
+}
+
+static const struct dult_bt_anos_sound_cb sound_cb = {
+    .sound_start = sound_start,
+    .sound_stop  = sound_stop,
+};
+
+static const struct dult_bt_anos_turnoff_cb turnoff_cb = {
+    .verify_signature = verify_signature,
+	  .power_off = power_off,
+};
+
+int anos_init(void)
+{
+	dult_bt_anos_sound_cb_register(&sound_cb);
+	dult_bt_anos_turnoff_cb_register(&turnoff_cb);
+	return dult_bt_anos_enable();
+}
 
 int main(void) {
   int err;

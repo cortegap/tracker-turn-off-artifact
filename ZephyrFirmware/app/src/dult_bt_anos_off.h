@@ -64,7 +64,13 @@ void dult_bt_anos_sound_cb_register(const struct dult_bt_anos_sound_cb *cb);
  */
 void dult_bt_anos_sound_state_change_notify(bool active);
 
-/** @brief Notify the DULT Bluetooth ANOS module about the signature verification.
+/** @brief Register turnoff callback structure.
+ *
+ *  @param cb turnoff callback structure.
+ */
+void dult_bt_anos_turnoff_cb_register(const struct dult_bt_anos_turnoff_cb *cb);
+
+/** @brief Notify the Bluetooth ANOS module about the signature verification.
  *
  *  @param success True when the signature verification succeeded.
  *                False: otherwise.
@@ -74,7 +80,7 @@ void dult_bt_anos_sound_state_change_notify(bool active);
  */
 void dult_bt_anos_turnoff_proof_output(bool success, const uint8_t *secret, size_t len);
 
-/** @brief Notify the DULT Bluetooth ANOS module about the secret verification.
+/** @brief Notify the Bluetooth ANOS module about the secret verification.
  *
  *  @param success True when the secret verification succeeded.
  *                False: otherwise.

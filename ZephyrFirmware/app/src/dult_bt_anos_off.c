@@ -273,7 +273,7 @@ static int handle_turnoff_proof(struct bt_conn *conn, const struct bt_gatt_attr 
 static int handle_turnoff_secret(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 			const uint8_t *secret, uint16_t secret_len) {
 
-	if (secret != TURNOFF_SECRET_LEN)
+	if (secret_len != TURNOFF_SECRET_LEN)
     return command_response_send(conn, attr, ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_SRV_ACK, ANOS_CHRC_CMD_RESPONSE_STATUS_INVALID_LENGTH);
 
 	enum anos_chrc_cmd_response_status response_status;

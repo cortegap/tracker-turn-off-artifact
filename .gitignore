@@ -223,6 +223,7 @@ ZephyrFirmware/zephyr/
 ZephyrFirmware/bootloader/
 ZephyrFirmware/modules/
 ZephyrFirmware/tools/
+ZephyrFirmware/app/src/*_experimental.c
 
 ZephyrFirmware/app/micro-ecc/
 ZephyrFirmware/app/tiny-AES-c/

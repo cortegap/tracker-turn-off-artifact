@@ -12,6 +12,8 @@
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/addr.h>
 
+#include <monocypher-ed25519.h>
+
 #include "dult_bt_anos_off.h"
 #include "eid.h"
 #include "sha256.h"
@@ -29,9 +31,24 @@ const char *tag_id = "S3R1AL_NUMBR";
 #define ROTATION_PERIOD_MINUTES 1
 #define ROTATION_PERIOD_SECONDS 16
 
+#define PROOF_MAC_LEN 6
+#define PROOF_VEC_LEN 12
+#define PROOF_SIG_LEN 64
+
 #define TAG_ID_LEN 12
 #define EIK_LEN 32
+#define EID_LEN 20
 #define TURNOFF_RESP_LEN (TAG_ID_LEN + EIK_LEN)
+
+struct eik_epoch {
+  bt_addr_le_t mac;
+  uint8_t eik[EIK_LEN];
+  uint8_t eid[ROTATION_COUNTER_MAX][EID_LEN];
+};
+
+static struct eik_epoch epochs[2];
+static int current_epoch = 0;
+static uint8_t vk[32];
 
 static uint8_t rotation_counter = 0;
 static bool finder_connected;
@@ -70,17 +87,10 @@ static const struct bt_data adv_data[] = {
     BT_DATA(BT_DATA_SVC_DATA16, (unsigned char *)&fmdn_service_data, sizeof(fmdn_service_data)),
 };
 
-static void rotate_ad(uint8_t *eik, uint8_t counter) {
-  int err;
-
+static void rotate_ad(uint8_t counter) {
   fmdn_service_data.extra_counter = counter;
-  
   uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
-  err = generate_eid(eik, timestamp, fmdn_service_data.eid);
-  if (err) {
-    LOG_ERR("EID generation failed (err %d)\n", err);
-    return;
-  }
+  memcpy(fmdn_service_data.eid, epochs[current_epoch].eid[counter], EID_LEN);
 
   // For debugging
   char eid_hex[41];
@@ -93,6 +103,17 @@ static void rotate_key(uint8_t *eik) {
   sha256_init(&ctx);
   sha256_update(&ctx, eik, 32);
   sha256_final(&ctx, eik);
+}
+
+static void gen_all_eids(void) {
+  int err;
+  for (int i = 0; i < ROTATION_COUNTER_MAX; i++) {
+    err = generate_eid(epochs[current_epoch].eik, i * ROTATION_PERIOD_SECONDS, epochs[current_epoch].eid[i]);
+    if (err) {
+      LOG_ERR("EID generation failed (err %d)\n", err);
+      return;
+    }
+  }
 }
 
 static void on_connected(struct bt_conn *conn, uint8_t err) {
@@ -140,11 +161,44 @@ static void sound_stop(void)
 }
 
 static void verify_signature(const uint8_t *proof, size_t len){
-  // TODO: implement
-  LOG_HEXDUMP_INF(proof, len, "verifying proof");
+  const uint8_t *mac = proof;
+  const uint8_t *ind_vector = proof + PROOF_MAC_LEN;
+  const uint8_t *signature = proof + PROOF_MAC_LEN + PROOF_VEC_LEN;
+
+  int epoch_id = -1;
+  if (memcmp(epochs[current_epoch].mac.a.val, mac, 6) == 0) {
+    epoch_id = current_epoch;
+  } else if (memcmp(epochs[1 - current_epoch].mac.a.val, mac, 6) == 0) {
+    epoch_id = 1 - current_epoch;
+  } 
+  else {
+    log_panic();
+    return;
+  }
+  static uint8_t msg[ROTATION_COUNTER_MAX * EID_LEN];
+  size_t msg_len = 0;
+
+  for (uint8_t i = 0; i < ROTATION_COUNTER_MAX; i++) {
+    if (ind_vector[i / 8] & (1 << (7 - (i % 8)))) {
+      memcpy(msg + msg_len, epochs[epoch_id].eid[i], EID_LEN);
+      msg_len += EID_LEN;
+    }
+  }
+  
+  // LOG_HEXDUMP_INF(msg, msg_len, "msg");
+  // LOG_HEXDUMP_INF(vk, 32, "vk");
+  // LOG_HEXDUMP_INF(signature, 64, "sig");
+
+  int err = crypto_ed25519_check(signature, vk, msg, msg_len);
+  if (err != 0) {
+    LOG_ERR("Signature verification failed");
+    log_panic();
+    return;
+  } 
+
   uint8_t secret[TURNOFF_RESP_LEN];
   memcpy(secret, tag_id, TAG_ID_LEN);
-  memcpy(secret + TAG_ID_LEN, eik_string, EIK_LEN); // NOTE -- not the rotating key, need to fix later
+  memcpy(secret + TAG_ID_LEN, epochs[epoch_id].eik, EIK_LEN);
   dult_bt_anos_turnoff_proof_output(true, secret, TURNOFF_RESP_LEN);
 }
 
@@ -177,7 +231,11 @@ int main(void) {
   uint8_t eik[32];
 
   hex_string_to_bytes(eik_string, eik, 32);
-  rotate_ad(eik, rotation_counter);
+  hex_string_to_bytes(server_vk, vk, 32);
+  memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
+
+  gen_all_eids();
+  rotate_ad(rotation_counter);
 
   err = bt_enable(NULL);
   if (err) {
@@ -199,6 +257,7 @@ int main(void) {
   char mac_addr[BT_ADDR_LE_STR_LEN];
   bt_addr_le_to_str(&addr, mac_addr, sizeof(mac_addr));
   LOG_INF("MAC address: %s", mac_addr);
+  bt_addr_le_copy(&epochs[current_epoch].mac, &addr);
 
   err = bt_le_adv_start(&adv_param, adv_data, ARRAY_SIZE(adv_data), NULL, 0);
   if (err) {
@@ -209,12 +268,20 @@ int main(void) {
   while(1) {
     k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
     rotation_counter = (rotation_counter + 1) % ROTATION_COUNTER_MAX;
+    
     if (rotation_counter == 0) {
       rotate_key(eik);
+
+      current_epoch = (current_epoch == 1)? 0: 1;
+      bt_id_get(&addr, &count);
+      bt_addr_le_copy(&epochs[current_epoch].mac, &addr);
+
+      memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
+      gen_all_eids();
     }
-    rotate_ad(eik, rotation_counter);
+
+    rotate_ad(rotation_counter);
     if (finder_connected) {
-      LOG_INF("Finder still connected");
       continue; 
     } 
     err = bt_le_adv_update_data(adv_data, ARRAY_SIZE(adv_data), NULL, 0);

@@ -21,19 +21,26 @@ connected_set = set()
 unknown_devices = defaultdict(set)
 mac_to_idx_vector = {}
 
-def tt_encode_keys(keys: list):
-    keys_str = "".join(keys)
-    return keys_str.encode()
+HARDCODED_MAC = ""
+
+# def tt_encode_keys(keys: list):
+    # keys_str = "".join(keys)
+    # return keys_str.encode()
 
 def prepare_proof(mac_addr: str):
-    keys_list = [pk for _, pk in sorted(unknown_devices[mac_addr], key=lambda i: i[0])]
-    ones_count = len([x for x in mac_to_idx_vector[mac_addr] if x != '0'])
-    assert len(keys_list) == ones_count     
+    # keys_list = [pk for _, pk in sorted(unknown_devices[mac_addr], key=lambda i: i[0])]
+    # keys_str = tt_encode_keys(keys_list)
+    # ones_count = len([x for x in mac_to_idx_vector[mac_addr] if x != '0'])
+    # assert len(keys_list) == ones_count     
 
-    keys_str = tt_encode_keys(keys_list)
-    signature = SERVER_SK.sign(keys_str)
+    keys = b"".join(bytes.fromhex(pk)
+                for _, pk in sorted(unknown_devices[mac_addr], key=lambda i: i[0])
+            )
+    signature = SERVER_SK.sign(keys)
     idx_string = "".join(mac_to_idx_vector[mac_addr])
-    # print(idx_string)
+    print("msg:", keys.hex())  
+    print("vk :", SERVER_SK.get_verifying_key().to_string().hex()) 
+    print("sig:", signature.hex())
     idx_vec = int(idx_string, 2).to_bytes(12, 'big')
     proof = (idx_vec, signature)
     return proof
@@ -75,9 +82,8 @@ async def ble_connect_turn_off(device: bleak.BLEDevice, proof: list):
             if client.services.get_service(DULT_SERVICE) is None:
                 return
             await client.start_notify(NON_OWNER_CHARACTERISTIC_UUID, notification_callback)
-            fake_mac = bytearray.fromhex(device.address.split("-")[-1])
-            print(device.address.split("-")[-1], fake_mac)
-            msg = TURNOFF_PROOF + fake_mac + proof[0] + proof[1]
+            mac = bytearray.fromhex(HARDCODED_MAC)
+            msg = TURNOFF_PROOF + mac + proof[0] + proof[1]
             await client.write_gatt_char(NON_OWNER_CHARACTERISTIC_UUID, msg, True)
     except Exception as e:
         print(f'connect failed for {device.address}: {e}')
@@ -107,7 +113,8 @@ def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.Advert
         proof = prepare_proof(device.address)
         asyncio.create_task(ble_connect_turn_off(device, proof))
     else:
-        unknown_devices[device.address]=set()
+        unknown_devices[device.address] = set()
+        mac_to_idx_vector[device.address] = ['0'] * 96
         return 
 
 async def main():

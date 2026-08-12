@@ -29,6 +29,11 @@ const char *tag_id = "S3R1AL_NUMBR";
 #define ROTATION_PERIOD_MINUTES 1
 #define ROTATION_PERIOD_SECONDS 16
 
+#define PROOF_MAC_LEN 6
+#define PROOF_VEC_LEN 12
+#define PROOF_SIG_LEN 64
+#define PROOF_HASH_LEN 64
+
 #define TAG_ID_LEN 12
 #define EIK_LEN 32
 #define TURNOFF_RESP_LEN (TAG_ID_LEN + EIK_LEN)
@@ -190,8 +195,17 @@ static void sound_stop(void)
 }
 
 static void verify_signature(const uint8_t *proof, size_t len){
-  // TODO: implement
-  LOG_HEXDUMP_INF(proof, len, "verifying proof");
+  const uint8_t *mac = proof;                              /* first 64 */
+  const uint8_t *ind_vector = proof + PROOF_MAC_LEN;              /* next 12  */
+  const uint8_t *signature = proof + PROOF_MAC_LEN + PROOF_VEC_LEN;
+
+  if (len == 82) {LOG_INF("YAY");}
+
+  LOG_HEXDUMP_INF(proof, PROOF_MAC_LEN, "verifying proof - MAC");
+  LOG_HEXDUMP_INF(ind_vector, PROOF_VEC_LEN, "verifying proof - vec");
+  LOG_HEXDUMP_INF(signature, PROOF_SIG_LEN, "verifying proof - sig");
+
+
   uint8_t secret[TURNOFF_RESP_LEN];
   memcpy(secret, tag_id, TAG_ID_LEN);
   memcpy(secret + TAG_ID_LEN, eik_string, EIK_LEN); // NOTE -- not the rotating key, need to fix later

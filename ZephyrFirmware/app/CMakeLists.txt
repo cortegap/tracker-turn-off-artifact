@@ -28,3 +28,6 @@ target_include_directories(app PRIVATE tiny-bignum-c)
 
 target_sources(app PRIVATE crypto-algorithms/sha256.c)
 target_include_directories(app PRIVATE crypto-algorithms)
+
+target_sources(app PRIVATE monocypher/monocypher.c monocypher/monocypher-ed25519.c)
+target_include_directories(app PRIVATE monocypher)

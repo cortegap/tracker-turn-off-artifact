@@ -1,12 +1,12 @@
 #include <stddef.h>
 #include <string.h>
 #include <zephyr/kernel.h>
-#include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/poweroff.h>
 #include <zephyr/types.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/logging/log_ctrl.h>
+#include <zephyr/random/random.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/hci.h>
@@ -23,7 +23,6 @@ LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 // This is the advertisement key / EID. Change it to your own EID.
 // const char *eid_string = "INSERT_YOUR_ADVERTISEMENT_KEY_HERE";
 const char *eik_string = "ca2f70c8fbbe8dbe68388dfeb36c953110d25203b83f1c8cdc259780cd1ca803";
-const char *server_vk = "4e6e5bd884721777d9f06e20af6db02a8ab5cddaf83afc0e5ff9ac7e83f26f38";
 const char *tag_id = "S3R1AL_NUMBR";
 
 /* --- MAC rotation modification --- */
@@ -34,6 +33,7 @@ const char *tag_id = "S3R1AL_NUMBR";
 #define PROOF_MAC_LEN 6
 #define PROOF_VEC_LEN 12
 #define PROOF_HASH_LEN 20
+#define PROOF_IDX_LEN 1
 
 #define TAG_ID_LEN 12
 #define EIK_LEN 32
@@ -42,13 +42,13 @@ const char *tag_id = "S3R1AL_NUMBR";
 
 struct eik_epoch {
   bt_addr_le_t mac;
+  uint8_t mask;
   uint8_t eik[EIK_LEN];
   uint8_t eid[ROTATION_COUNTER_MAX][EID_LEN];
 };
 
 static struct eik_epoch epochs[2];
 static int current_epoch = 0;
-static uint8_t vk[32];
 
 static uint8_t rotation_counter = 0;
 static bool finder_connected;
@@ -88,7 +88,7 @@ static const struct bt_data adv_data[] = {
 };
 
 static void rotate_ad(uint8_t counter) {
-  fmdn_service_data.extra_counter = counter;
+  fmdn_service_data.extra_counter = (counter + epochs[current_epoch].mask) % 256;
   uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
   memcpy(fmdn_service_data.eid, epochs[current_epoch].eid[counter], EID_LEN);
 
@@ -163,7 +163,8 @@ static void sound_stop(void)
 static void verify_hash(const uint8_t *proof, size_t len){
   const uint8_t *mac = proof;
   const uint8_t *ind_vector = proof + PROOF_MAC_LEN;
-  const uint8_t *hash = proof + PROOF_MAC_LEN + PROOF_VEC_LEN;
+  const uint8_t *start_idx = proof + PROOF_MAC_LEN + PROOF_VEC_LEN;
+  const uint8_t *hash = proof + PROOF_MAC_LEN + PROOF_VEC_LEN + PROOF_IDX_LEN;
 
   int epoch_id = -1;
   if (memcmp(epochs[current_epoch].mac.a.val, mac, 6) == 0) {
@@ -177,10 +178,12 @@ static void verify_hash(const uint8_t *proof, size_t len){
   }
   static uint8_t msg[ROTATION_COUNTER_MAX * EID_LEN];
   size_t msg_len = 0;
+  uint8_t shift = (*start_idx - epochs[epoch_id].mask + 256) % 256;
 
   for (uint8_t i = 0; i < ROTATION_COUNTER_MAX; i++) {
     if (ind_vector[i / 8] & (1 << (7 - (i % 8)))) {
-      memcpy(msg + msg_len, epochs[epoch_id].eid[i], EID_LEN);
+      uint8_t j = (i + shift) % ROTATION_COUNTER_MAX;
+      memcpy(msg + msg_len, epochs[epoch_id].eid[j], EID_LEN);
       msg_len += EID_LEN;
     }
   }
@@ -210,7 +213,7 @@ static void verify_hash(const uint8_t *proof, size_t len){
 static void power_off(){
   bt_le_adv_stop();
   LOG_INF("Will turnoff now");
-  log_panic();
+  IF_ENABLED(CONFIG_LOG, (log_panic();));
   sys_poweroff();
 }
 
@@ -236,10 +239,10 @@ int main(void) {
   uint8_t eik[32];
 
   hex_string_to_bytes(eik_string, eik, 32);
-  hex_string_to_bytes(server_vk, vk, 32);
   memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
 
   gen_all_eids();
+  sys_rand_get(&epochs[current_epoch].mask, sizeof(epochs[current_epoch].mask));
   rotate_ad(rotation_counter);
 
   err = bt_enable(NULL);
@@ -248,7 +251,7 @@ int main(void) {
     return 0;
   }
 
-  printk("Bluetooth initialized\n");
+  LOG_INF("Bluetooth initialized\n");
 
   err = anos_init();
   if (err) {
@@ -278,6 +281,7 @@ int main(void) {
       rotate_key(eik);
 
       current_epoch = (current_epoch == 1)? 0: 1;
+      sys_rand_get(&epochs[current_epoch].mask, sizeof(epochs[current_epoch].mask));
       bt_id_get(&addr, &count);
       bt_addr_le_copy(&epochs[current_epoch].mac, &addr);
 

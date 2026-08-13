@@ -6,6 +6,7 @@ from global_variables import THRESH, GOOGLE_UUID, DULT_SERVICE, NON_OWNER_CHARAC
 
 connected_set = set()
 unknown_devices = defaultdict(set)
+first_idx = defaultdict(None)
 mac_to_idx_vector = {}
 
 def prepare_proof(mac_addr: str):
@@ -24,7 +25,9 @@ def prepare_proof(mac_addr: str):
 
 def process_ad(mac_addr: str, ble_ad: str):
     assert(len(ble_ad) == 46)
-    idx = int(ble_ad[-2:],16)
+    if mac_addr not in first_idx or first_idx[mac_addr] == None:
+        first_idx[mac_addr] = int(ble_ad[-2:],16)
+    idx = (int(ble_ad[-2:],16) - first_idx[mac_addr]) % 256
     k = ble_ad[2:-4]
     if mac_addr not in mac_to_idx_vector:
         mac_to_idx_vector[mac_addr] = ['0'] * 96
@@ -52,6 +55,7 @@ async def ble_connect_play_sound(device: bleak.BLEDevice):
         unknown_devices[device.address]=set()
         mac_to_idx_vector[device.address] = ['0'] * 96
         connected_set.remove(device.address)
+        first_idx[device.address] = None
 
 async def ble_connect_turn_off(device: bleak.BLEDevice, proof: list):
     try:
@@ -61,8 +65,8 @@ async def ble_connect_turn_off(device: bleak.BLEDevice, proof: list):
                 return
             await client.start_notify(NON_OWNER_CHARACTERISTIC_UUID, notification_callback)
             mac = bytearray.fromhex(HARDCODED_MAC)
-            # print(mac)
-            msg = TURNOFF_PROOF + mac + proof[0] + proof[1]
+            first_idx_val = bytes([first_idx[device.address]])
+            msg = TURNOFF_PROOF + mac + proof[0] + first_idx_val + proof[1]
             await client.write_gatt_char(NON_OWNER_CHARACTERISTIC_UUID, msg, True)
     except Exception as e:
         print(f'connect failed for {device.address}: {e}')
@@ -70,6 +74,7 @@ async def ble_connect_turn_off(device: bleak.BLEDevice, proof: list):
         unknown_devices[device.address]=set()
         mac_to_idx_vector[device.address] = ['0'] * 96
         connected_set.remove(device.address)
+        first_idx[device.address] = None
 
 def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.AdvertisementData):
     # Filtering by Google product to handle the extra bit
@@ -95,6 +100,7 @@ def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.Advert
     else:
         unknown_devices[device.address] = set()
         mac_to_idx_vector[device.address] = ['0'] * 96
+        first_idx[device.address] = None
         return 
 
 async def main():

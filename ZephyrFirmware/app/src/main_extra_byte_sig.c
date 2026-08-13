@@ -6,6 +6,7 @@
 #include <zephyr/types.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/logging/log_ctrl.h>
+#include <zephyr/random/random.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/hci.h>
@@ -33,6 +34,7 @@ const char *tag_id = "S3R1AL_NUMBR";
 #define PROOF_MAC_LEN 6
 #define PROOF_VEC_LEN 12
 #define PROOF_SIG_LEN 64
+#define PROOF_IDX_LEN 1
 
 #define TAG_ID_LEN 12
 #define EIK_LEN 32
@@ -41,6 +43,7 @@ const char *tag_id = "S3R1AL_NUMBR";
 
 struct eik_epoch {
   bt_addr_le_t mac;
+  uint8_t mask;
   uint8_t eik[EIK_LEN];
   uint8_t eid[ROTATION_COUNTER_MAX][EID_LEN];
 };
@@ -87,7 +90,7 @@ static const struct bt_data adv_data[] = {
 };
 
 static void rotate_ad(uint8_t counter) {
-  fmdn_service_data.extra_counter = counter;
+  fmdn_service_data.extra_counter = (counter + epochs[current_epoch].mask) % 256;
   uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
   memcpy(fmdn_service_data.eid, epochs[current_epoch].eid[counter], EID_LEN);
 
@@ -162,7 +165,8 @@ static void sound_stop(void)
 static void verify_signature(const uint8_t *proof, size_t len){
   const uint8_t *mac = proof;
   const uint8_t *ind_vector = proof + PROOF_MAC_LEN;
-  const uint8_t *signature = proof + PROOF_MAC_LEN + PROOF_VEC_LEN;
+  const uint8_t *start_idx = proof + PROOF_MAC_LEN + PROOF_VEC_LEN;
+  const uint8_t *signature = proof + PROOF_MAC_LEN + PROOF_VEC_LEN + PROOF_IDX_LEN;
 
   int epoch_id = -1;
   if (memcmp(epochs[current_epoch].mac.a.val, mac, 6) == 0) {
@@ -174,19 +178,22 @@ static void verify_signature(const uint8_t *proof, size_t len){
     IF_ENABLED(CONFIG_LOG, (log_panic();));
     return;
   }
+
   static uint8_t msg[ROTATION_COUNTER_MAX * EID_LEN];
   size_t msg_len = 0;
+  uint8_t shift = (*start_idx - epochs[epoch_id].mask + 256) % 256;
 
   for (uint8_t i = 0; i < ROTATION_COUNTER_MAX; i++) {
     if (ind_vector[i / 8] & (1 << (7 - (i % 8)))) {
-      memcpy(msg + msg_len, epochs[epoch_id].eid[i], EID_LEN);
+      uint8_t j = (i + shift) % ROTATION_COUNTER_MAX;
+      memcpy(msg + msg_len, epochs[epoch_id].eid[j], EID_LEN);
       msg_len += EID_LEN;
     }
   }
   
-  // LOG_HEXDUMP_INF(msg, msg_len, "msg");
-  // LOG_HEXDUMP_INF(vk, 32, "vk");
-  // LOG_HEXDUMP_INF(signature, 64, "sig");
+  LOG_HEXDUMP_INF(msg, msg_len, "msg");
+  LOG_HEXDUMP_INF(vk, 32, "vk");
+  LOG_HEXDUMP_INF(signature, 64, "sig");
 
   int err = crypto_ed25519_check(signature, vk, msg, msg_len);
   if (err != 0) {
@@ -234,6 +241,7 @@ int main(void) {
   memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
 
   gen_all_eids();
+  sys_rand_get(&epochs[current_epoch].mask, sizeof(epochs[current_epoch].mask));
   rotate_ad(rotation_counter);
 
   err = bt_enable(NULL);
@@ -272,6 +280,7 @@ int main(void) {
       rotate_key(eik);
 
       current_epoch = (current_epoch == 1)? 0: 1;
+      sys_rand_get(&epochs[current_epoch].mask, sizeof(epochs[current_epoch].mask));
       bt_id_get(&addr, &count);
       bt_addr_le_copy(&epochs[current_epoch].mac, &addr);
 

@@ -62,7 +62,7 @@ enum anos_turnoff_state {
 };
 
 #define ANOS_CHRC_OPCODE_LEN	sizeof(uint16_t)
-#define TURNOFF_PROOF_LEN 38 // 6B of MAC, 12B of vector id, 20B of hash
+#define TURNOFF_PROOF_LEN 39 // 6B of MAC, 12B of vector id, 20B of hash
 #define TURNOFF_RESP_LEN 44 // 12B of tagID + 32B of EIK
 #define ANOS_CHRC_OPERAND_LEN_MAX MAX(ANOS_CHRC_OPCODE_LEN + sizeof(uint16_t), TURNOFF_RESP_LEN)
 #define ANOS_CHRC_DATA_LEN_MAX	(ANOS_CHRC_OPCODE_LEN + ANOS_CHRC_OPERAND_LEN_MAX)

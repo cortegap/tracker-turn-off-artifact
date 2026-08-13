@@ -18,6 +18,8 @@ endif()
 
 target_sources(app PRIVATE src/main_${VARIANT}.c src/eid.c ${anos_src})
 
+target_include_directories(app PRIVATE include)
+
 target_sources(app PRIVATE micro-ecc/uECC.c)  
 target_include_directories(app PRIVATE micro-ecc)
 

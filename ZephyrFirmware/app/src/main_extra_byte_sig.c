@@ -1,7 +1,6 @@
 #include <stddef.h>
 #include <string.h>
 #include <zephyr/kernel.h>
-#include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/poweroff.h>
 #include <zephyr/types.h>
@@ -14,7 +13,7 @@
 
 #include <monocypher-ed25519.h>
 
-#include "dult_bt_anos_off.h"
+#include "dult_bt_anos_sig.h"
 #include "eid.h"
 #include "sha256.h"
 
@@ -172,7 +171,7 @@ static void verify_signature(const uint8_t *proof, size_t len){
     epoch_id = 1 - current_epoch;
   } 
   else {
-    log_panic();
+    IF_ENABLED(CONFIG_LOG, (log_panic();));
     return;
   }
   static uint8_t msg[ROTATION_COUNTER_MAX * EID_LEN];
@@ -192,7 +191,7 @@ static void verify_signature(const uint8_t *proof, size_t len){
   int err = crypto_ed25519_check(signature, vk, msg, msg_len);
   if (err != 0) {
     LOG_ERR("Signature verification failed");
-    log_panic();
+    IF_ENABLED(CONFIG_LOG, (log_panic();));
     return;
   } 
 
@@ -205,7 +204,7 @@ static void verify_signature(const uint8_t *proof, size_t len){
 static void power_off(){
   bt_le_adv_stop();
   LOG_INF("Will turnoff now");
-  log_panic();
+  IF_ENABLED(CONFIG_LOG, (log_panic();));
   sys_poweroff();
 }
 
@@ -243,7 +242,7 @@ int main(void) {
     return 0;
   }
 
-  printk("Bluetooth initialized\n");
+  LOG_INF("Bluetooth initialized\n");
 
   err = anos_init();
   if (err) {

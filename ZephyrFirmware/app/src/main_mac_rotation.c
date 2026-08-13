@@ -201,7 +201,7 @@ static void verify_signature(const uint8_t *proof, size_t len){
 
   if (len == 82) {LOG_INF("YAY");}
 
-  LOG_HEXDUMP_INF(proof, PROOF_MAC_LEN, "verifying proof - MAC");
+  LOG_HEXDUMP_INF(mac, PROOF_MAC_LEN, "verifying proof - MAC");
   LOG_HEXDUMP_INF(ind_vector, PROOF_VEC_LEN, "verifying proof - vec");
   LOG_HEXDUMP_INF(signature, PROOF_SIG_LEN, "verifying proof - sig");
 

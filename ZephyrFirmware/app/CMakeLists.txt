@@ -5,13 +5,15 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(google_fmdn)
 
 # pick the firmware variant: 
-# -DVARIANT=baseline (default) | extra_byte | mac_rotation | baseline_bw | extra_byte_bw | mac_rotation_bw
+# -DVARIANT=baseline (default) | extra_byte_sig | mac_rotation_sig | extra_byte_hash | mac_rotation_hash | baseline_bw | extra_byte_bw | mac_rotation_bw
 set(VARIANT "baseline" CACHE STRING "firmware variant to build")
 
 if(VARIANT STREQUAL "baseline" OR VARIANT STREQUAL "baseline_bw")
     set(anos_src src/dult_bt_anos.c)
+elseif(VARIANT STREQUAL "extra_byte_sig" OR VARIANT STREQUAL "mac_rotation_sig")
+    set(anos_src src/dult_bt_anos_sig.c)
 else()
-    set(anos_src src/dult_bt_anos_off.c)
+    set(anos_src src/dult_bt_anos_hash.c)
 endif()
 
 target_sources(app PRIVATE src/main_${VARIANT}.c src/eid.c ${anos_src})

@@ -5,8 +5,8 @@
  * SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
  */
 
-#ifndef _DULT_BT_ANOS_OFF_H_
-#define _DULT_BT_ANOS_OFF_H_
+#ifndef _DULT_BT_ANOS_SIG_H_
+#define _DULT_BT_ANOS_SIG_H_
 
 #include <stdint.h>
 #include <stddef.h>
@@ -107,4 +107,4 @@ int anos_init(void);
  * @}
  */
 
-#endif /* _DULT_BT_ANOS_OFF_H_ */
+#endif /* _DULT_BT_ANOS_SIG_H_ */

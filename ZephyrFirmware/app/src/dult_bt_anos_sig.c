@@ -12,7 +12,7 @@
 #include <zephyr/bluetooth/l2cap.h>
 #include <zephyr/bluetooth/gatt.h>
 
-#include "dult_bt_anos_off.h"
+#include "dult_bt_anos_sig.h"
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(dult_bt_anos, CONFIG_APP_LOG_LEVEL);
@@ -535,7 +535,7 @@ void dult_bt_anos_turnoff_cb_register(const struct dult_bt_anos_turnoff_cb *cb)
 {
 	__ASSERT(!anos_turnoff_cb,
 		 "DULT ANOS: turnoff callback already registered");
-	__ASSERT(cb && cb->verify_signature && cb->verify_turnoff_ack,
+	__ASSERT(cb && cb->verify_signature && cb->power_off,
 		 "DULT ANOS: input callback structure with invalid parameters");
 
 	anos_turnoff_cb = cb;

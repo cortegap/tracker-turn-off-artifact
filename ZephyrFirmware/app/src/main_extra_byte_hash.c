@@ -1,0 +1,297 @@
+#include <stddef.h>
+#include <string.h>
+#include <zephyr/kernel.h>
+#include <zephyr/sys/printk.h>
+#include <zephyr/sys/util.h>
+#include <zephyr/sys/poweroff.h>
+#include <zephyr/types.h>
+#include <zephyr/logging/log.h>
+#include <zephyr/logging/log_ctrl.h>
+
+#include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/hci.h>
+#include <zephyr/bluetooth/addr.h>
+
+#include <monocypher-ed25519.h>
+
+#include "dult_bt_anos_hash.h"
+#include "eid.h"
+#include "sha256.h"
+
+LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
+
+// This is the advertisement key / EID. Change it to your own EID.
+// const char *eid_string = "INSERT_YOUR_ADVERTISEMENT_KEY_HERE";
+const char *eik_string = "ca2f70c8fbbe8dbe68388dfeb36c953110d25203b83f1c8cdc259780cd1ca803";
+const char *server_vk = "4e6e5bd884721777d9f06e20af6db02a8ab5cddaf83afc0e5ff9ac7e83f26f38";
+const char *tag_id = "S3R1AL_NUMBR";
+
+/* --- MAC rotation modification --- */
+#define ROTATION_COUNTER_MAX 96
+#define ROTATION_PERIOD_MINUTES 1
+#define ROTATION_PERIOD_SECONDS 16
+
+#define PROOF_MAC_LEN 6
+#define PROOF_VEC_LEN 12
+#define PROOF_HASH_LEN 20
+
+#define TAG_ID_LEN 12
+#define EIK_LEN 32
+#define EID_LEN 20
+#define TURNOFF_RESP_LEN (TAG_ID_LEN + EIK_LEN)
+
+struct eik_epoch {
+  bt_addr_le_t mac;
+  uint8_t eik[EIK_LEN];
+  uint8_t eid[ROTATION_COUNTER_MAX][EID_LEN];
+};
+
+static struct eik_epoch epochs[2];
+static int current_epoch = 0;
+static uint8_t vk[32];
+
+static uint8_t rotation_counter = 0;
+static bool finder_connected;
+
+void hex_string_to_bytes(const char *hex, uint8_t *bytes, size_t len) {
+  for (size_t i = 0; i < len; i++) {
+    sscanf(hex + 2 * i, "%2hhx", &bytes[i]);
+  }
+}
+
+struct bt_le_adv_param adv_param = {
+    .options = BT_LE_ADV_OPT_USE_IDENTITY | BT_LE_ADV_OPT_CONN,
+    /* Advertising interval in 0.625ms steps: 3200*0.625ms=2s */
+    .interval_min = 3200,
+    .interval_max = 3200,
+};
+
+typedef struct __attribute__((packed)) {
+  uint8_t flags_data;
+} fmdn_flags_data_t;
+
+/* Adv Frame, see https://developers.google.com/nearby/fast-pair/specifications/extensions/fmdn#advertised-frames */
+typedef struct __attribute__((packed)) {
+  uint16_t service_uuid;
+  uint8_t frame_type;
+  uint8_t eid[20];
+  uint8_t hashed_flags;
+  uint8_t extra_counter;
+} fmdn_service_data_t;
+
+fmdn_flags_data_t fmdn_flags_data = {.flags_data = 0x06};
+fmdn_service_data_t fmdn_service_data = {.service_uuid = 0xFEAA, .frame_type = 0x41, .hashed_flags = 0x01};
+
+static const struct bt_data adv_data[] = {
+    BT_DATA(BT_DATA_FLAGS, (unsigned char *)&fmdn_flags_data, sizeof(fmdn_flags_data)),
+    BT_DATA(BT_DATA_SVC_DATA16, (unsigned char *)&fmdn_service_data, sizeof(fmdn_service_data)),
+};
+
+static void rotate_ad(uint8_t counter) {
+  fmdn_service_data.extra_counter = counter;
+  uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
+  memcpy(fmdn_service_data.eid, epochs[current_epoch].eid[counter], EID_LEN);
+
+  // For debugging
+  char eid_hex[41];
+  bin2hex(fmdn_service_data.eid, 20, eid_hex, sizeof(eid_hex));
+  LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
+}
+
+static void rotate_key(uint8_t *eik) {
+  SHA256_CTX ctx;
+  sha256_init(&ctx);
+  sha256_update(&ctx, eik, 32);
+  sha256_final(&ctx, eik);
+}
+
+static void gen_all_eids(void) {
+  int err;
+  for (int i = 0; i < ROTATION_COUNTER_MAX; i++) {
+    err = generate_eid(epochs[current_epoch].eik, i * ROTATION_PERIOD_SECONDS, epochs[current_epoch].eid[i]);
+    if (err) {
+      LOG_ERR("EID generation failed (err %d)\n", err);
+      return;
+    }
+  }
+}
+
+static void on_connected(struct bt_conn *conn, uint8_t err) {
+  if (err) {
+    LOG_ERR("connection failed (err %u)", err);
+    return;
+  }
+  LOG_INF("finder connected");
+  finder_connected = true;
+}
+
+static void	on_disconnected(struct bt_conn *conn, uint8_t reason) {
+  LOG_INF("finder disconnected: %u", reason);
+  finder_connected = false;
+}
+
+/* 
+ * Function needed to reconnect after the disconnect callback. 
+ * See issue & solution: https://github.com/zephyrproject-rtos/zephyr/issues/90111#issuecomment-3699366904 
+ */
+static void recycled_cb(void) {
+	LOG_INF("channel recycled");
+	int err = bt_le_adv_start(&adv_param, adv_data, ARRAY_SIZE(adv_data), NULL, 0);
+  if (err) {
+    LOG_ERR("adv restart failed (err %d)", err);
+  }
+}
+
+BT_CONN_CB_DEFINE(conn_callbacks) = {
+  .connected = on_connected,
+  .disconnected = on_disconnected,
+  .recycled = recycled_cb,
+};
+
+static void sound_start(void)
+{
+    LOG_INF("Sound starting");
+    dult_bt_anos_sound_state_change_notify(true);
+}
+
+static void sound_stop(void)
+{
+    LOG_INF("Sound stopping");
+    dult_bt_anos_sound_state_change_notify(false);
+}
+
+static void verify_hash(const uint8_t *proof, size_t len){
+  const uint8_t *mac = proof;
+  const uint8_t *ind_vector = proof + PROOF_MAC_LEN;
+  const uint8_t *hash = proof + PROOF_MAC_LEN + PROOF_VEC_LEN;
+
+  int epoch_id = -1;
+  if (memcmp(epochs[current_epoch].mac.a.val, mac, 6) == 0) {
+    epoch_id = current_epoch;
+  } else if (memcmp(epochs[1 - current_epoch].mac.a.val, mac, 6) == 0) {
+    epoch_id = 1 - current_epoch;
+  } 
+  else {
+    log_panic();
+    return;
+  }
+  static uint8_t msg[ROTATION_COUNTER_MAX * EID_LEN];
+  size_t msg_len = 0;
+
+  for (uint8_t i = 0; i < ROTATION_COUNTER_MAX; i++) {
+    if (ind_vector[i / 8] & (1 << (7 - (i % 8)))) {
+      memcpy(msg + msg_len, epochs[epoch_id].eid[i], EID_LEN);
+      msg_len += EID_LEN;
+    }
+  }
+  
+  LOG_HEXDUMP_INF(msg, msg_len, "msg");
+  LOG_HEXDUMP_INF(hash, 20, "sig");
+
+  SHA256_CTX ctx;
+  sha256_init(&ctx);
+  sha256_update(&ctx, msg, msg_len);
+  sha256_final(&ctx, eik);
+
+
+  int err = crypto_ed25519_check(signature, vk, msg, msg_len);
+  if (err != 0) {
+    LOG_ERR("Signature verification failed");
+    log_panic();
+    return;
+  } 
+
+  uint8_t secret[TURNOFF_RESP_LEN];
+  memcpy(secret, tag_id, TAG_ID_LEN);
+  memcpy(secret + TAG_ID_LEN, epochs[epoch_id].eik, EIK_LEN);
+  dult_bt_anos_turnoff_proof_output(true, secret, TURNOFF_RESP_LEN);
+}
+
+static void power_off(){
+  bt_le_adv_stop();
+  LOG_INF("Will turnoff now");
+  log_panic();
+  sys_poweroff();
+}
+
+static const struct dult_bt_anos_sound_cb sound_cb = {
+    .sound_start = sound_start,
+    .sound_stop  = sound_stop,
+};
+
+static const struct dult_bt_anos_turnoff_cb turnoff_cb = {
+    .verify_hash = verify_hash,
+	  .power_off = power_off,
+};
+
+int anos_init(void)
+{
+	dult_bt_anos_sound_cb_register(&sound_cb);
+	dult_bt_anos_turnoff_cb_register(&turnoff_cb);
+	return dult_bt_anos_enable();
+}
+
+int main(void) {
+  int err;
+  uint8_t eik[32];
+
+  hex_string_to_bytes(eik_string, eik, 32);
+  hex_string_to_bytes(server_vk, vk, 32);
+  memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
+
+  gen_all_eids();
+  rotate_ad(rotation_counter);
+
+  err = bt_enable(NULL);
+  if (err) {
+    LOG_ERR("Bluetooth init failed (err %d)\n", err);
+    return 0;
+  }
+
+  printk("Bluetooth initialized\n");
+
+  err = anos_init();
+  if (err) {
+    LOG_ERR("ANOS init failed (err %d)\n", err);
+    return 0;
+  }
+
+  bt_addr_le_t addr;
+  size_t count = 1;
+  bt_id_get(&addr, &count);
+  char mac_addr[BT_ADDR_LE_STR_LEN];
+  bt_addr_le_to_str(&addr, mac_addr, sizeof(mac_addr));
+  LOG_INF("MAC address: %s", mac_addr);
+  bt_addr_le_copy(&epochs[current_epoch].mac, &addr);
+
+  err = bt_le_adv_start(&adv_param, adv_data, ARRAY_SIZE(adv_data), NULL, 0);
+  if (err) {
+    LOG_ERR("Advertising failed to start (err %d)", err);
+    return 0;
+  }
+
+  while(1) {
+    k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
+    rotation_counter = (rotation_counter + 1) % ROTATION_COUNTER_MAX;
+    
+    if (rotation_counter == 0) {
+      rotate_key(eik);
+
+      current_epoch = (current_epoch == 1)? 0: 1;
+      bt_id_get(&addr, &count);
+      bt_addr_le_copy(&epochs[current_epoch].mac, &addr);
+
+      memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
+      gen_all_eids();
+    }
+
+    rotate_ad(rotation_counter);
+    if (finder_connected) {
+      continue; 
+    } 
+    err = bt_le_adv_update_data(adv_data, ARRAY_SIZE(adv_data), NULL, 0);
+    if (err) { 
+      LOG_ERR("advance_extra_byte failed (err %d)", err); 
+    }
+  }
+}

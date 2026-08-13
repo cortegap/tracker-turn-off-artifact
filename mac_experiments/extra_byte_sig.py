@@ -13,6 +13,7 @@ def prepare_proof(mac_addr: str):
             )
     signature = SERVER_SK.sign(keys)
     idx_string = "".join(mac_to_idx_vector[mac_addr])
+    # print(mac_to_idx_vector)
     # print("msg:", keys.hex())  
     # print("vk :", SERVER_SK.get_verifying_key().to_string().hex()) 
     # print("sig:", signature.hex())
@@ -48,6 +49,7 @@ async def ble_connect_play_sound(device: bleak.BLEDevice):
         print(f'connect failed for {device.address}: {e}')
     finally:
         unknown_devices[device.address]=set()
+        mac_to_idx_vector[device.address] = ['0'] * 96
         connected_set.remove(device.address)
 
 async def ble_connect_turn_off(device: bleak.BLEDevice, proof: list):
@@ -65,6 +67,7 @@ async def ble_connect_turn_off(device: bleak.BLEDevice, proof: list):
         print(f'connect failed for {device.address}: {e}')
     finally:
         unknown_devices[device.address]=set()
+        mac_to_idx_vector[device.address] = ['0'] * 96
         connected_set.remove(device.address)
 
 def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.AdvertisementData):

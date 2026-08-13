@@ -78,7 +78,6 @@ def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.Advert
         return
     idx, k = process_ad(device.address, advertisement_data.service_data[GOOGLE_UUID].hex())
     unknown_devices[device.address].add((idx, k))
-    print(THRESH)
     if len(unknown_devices[device.address]) < THRESH:
         return
     v = input(f"An unknown device {device.address} has been detected near you\n\

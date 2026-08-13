@@ -16,10 +16,9 @@ def prepare_proof(mac_addr: str):
     h.update(keys)
     proof_hash = h.digest()[:20]
     idx_string = "".join(mac_to_idx_vector[mac_addr])
-    # print("msg:", keys.hex())  
-    # print("vk :", SERVER_SK.get_verifying_key().to_string().hex()) 
-    # print("sig:", signature.hex())
     idx_vec = int(idx_string, 2).to_bytes(12, 'big')
+    # print(keys)
+    # print(proof_hash)
     proof = (idx_vec, proof_hash)
     return proof
 
@@ -51,6 +50,7 @@ async def ble_connect_play_sound(device: bleak.BLEDevice):
         print(f'connect failed for {device.address}: {e}')
     finally:
         unknown_devices[device.address]=set()
+        mac_to_idx_vector[device.address] = ['0'] * 96
         connected_set.remove(device.address)
 
 async def ble_connect_turn_off(device: bleak.BLEDevice, proof: list):
@@ -61,14 +61,14 @@ async def ble_connect_turn_off(device: bleak.BLEDevice, proof: list):
                 return
             await client.start_notify(NON_OWNER_CHARACTERISTIC_UUID, notification_callback)
             mac = bytearray.fromhex(HARDCODED_MAC)
-            print(mac)
+            # print(mac)
             msg = TURNOFF_PROOF + mac + proof[0] + proof[1]
-            print(msg, len(msg))
             await client.write_gatt_char(NON_OWNER_CHARACTERISTIC_UUID, msg, True)
     except Exception as e:
         print(f'connect failed for {device.address}: {e}')
     finally:
         unknown_devices[device.address]=set()
+        mac_to_idx_vector[device.address] = ['0'] * 96
         connected_set.remove(device.address)
 
 def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.AdvertisementData):
@@ -79,7 +79,6 @@ def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.Advert
         return
     idx, k = process_ad(device.address, advertisement_data.service_data[GOOGLE_UUID].hex())
     unknown_devices[device.address].add((idx, k))
-    print(THRESH)
     if len(unknown_devices[device.address]) < THRESH:
         return
     v = input(f"An unknown device {device.address} has been detected near you\n\

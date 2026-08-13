@@ -185,21 +185,21 @@ static void verify_hash(const uint8_t *proof, size_t len){
     }
   }
   
-  LOG_HEXDUMP_INF(msg, msg_len, "msg");
-  LOG_HEXDUMP_INF(hash, 20, "sig");
+  uint8_t sha_out[32];
+  // LOG_HEXDUMP_INF(msg, msg_len, "msg");
+  // LOG_HEXDUMP_INF(hash, 20, "hash in");
 
   SHA256_CTX ctx;
   sha256_init(&ctx);
   sha256_update(&ctx, msg, msg_len);
-  sha256_final(&ctx, eik);
+  sha256_final(&ctx, sha_out);
+  // LOG_HEXDUMP_INF(sha_out, 32, "sha out");
 
-
-  int err = crypto_ed25519_check(signature, vk, msg, msg_len);
-  if (err != 0) {
-    LOG_ERR("Signature verification failed");
+  if (memcmp(sha_out, hash, PROOF_HASH_LEN) != 0) {
+    LOG_ERR("Hash verification failed");
     log_panic();
     return;
-  } 
+  }
 
   uint8_t secret[TURNOFF_RESP_LEN];
   memcpy(secret, tag_id, TAG_ID_LEN);

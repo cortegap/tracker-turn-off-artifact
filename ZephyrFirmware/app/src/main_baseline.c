@@ -132,9 +132,9 @@ int main(void) {
   bt_addr_le_t addr;
   size_t count = 1;
   bt_id_get(&addr, &count);
-  char mac_addr[BT_ADDR_LE_STR_LEN];
-  bt_addr_le_to_str(&addr, mac_addr, sizeof(mac_addr));
-  LOG_INF("MAC address: %s", mac_addr);
+  // char mac_addr[BT_ADDR_LE_STR_LEN];
+  // bt_addr_le_to_str(&addr, mac_addr, sizeof(mac_addr));
+  // LOG_INF("MAC address: %s", mac_addr);
 
   err = bt_le_adv_start(&adv_param, adv_data, ARRAY_SIZE(adv_data), NULL, 0);
   if (err) {

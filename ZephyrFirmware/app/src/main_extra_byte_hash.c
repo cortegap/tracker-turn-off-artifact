@@ -173,7 +173,7 @@ static void verify_hash(const uint8_t *proof, size_t len){
     epoch_id = 1 - current_epoch;
   } 
   else {
-    log_panic();
+    IF_ENABLED(CONFIG_LOG, (log_panic();));
     return;
   }
   static uint8_t msg[ROTATION_COUNTER_MAX * EID_LEN];
@@ -200,7 +200,7 @@ static void verify_hash(const uint8_t *proof, size_t len){
 
   if (memcmp(sha_out, hash, PROOF_HASH_LEN) != 0) {
     LOG_ERR("Hash verification failed");
-    log_panic();
+    IF_ENABLED(CONFIG_LOG, (log_panic();));
     return;
   }
 
@@ -262,9 +262,9 @@ int main(void) {
   bt_addr_le_t addr;
   size_t count = 1;
   bt_id_get(&addr, &count);
-  char mac_addr[BT_ADDR_LE_STR_LEN];
-  bt_addr_le_to_str(&addr, mac_addr, sizeof(mac_addr));
-  LOG_INF("MAC address: %s", mac_addr);
+  // char mac_addr[BT_ADDR_LE_STR_LEN];
+  // bt_addr_le_to_str(&addr, mac_addr, sizeof(mac_addr));
+  // LOG_INF("MAC address: %s", mac_addr);
   bt_addr_le_copy(&epochs[current_epoch].mac, &addr);
 
   err = bt_le_adv_start(&adv_param, adv_data, ARRAY_SIZE(adv_data), NULL, 0);

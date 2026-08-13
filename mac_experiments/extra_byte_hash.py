@@ -82,6 +82,8 @@ def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.Advert
         return
     if device.address in connected_set:
         return
+    if len(advertisement_data.service_data[GOOGLE_UUID]) != 23 or advertisement_data.service_data[GOOGLE_UUID][0] != 0x41:
+        return
     idx, k = process_ad(device.address, advertisement_data.service_data[GOOGLE_UUID].hex())
     unknown_devices[device.address].add((idx, k))
     if len(unknown_devices[device.address]) < THRESH:

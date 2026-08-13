@@ -91,13 +91,13 @@ static const struct bt_data adv_data[] = {
 
 static void rotate_ad(uint8_t counter) {
   fmdn_service_data.extra_counter = (counter + epochs[current_epoch].mask) % 256;
-  uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
   memcpy(fmdn_service_data.eid, epochs[current_epoch].eid[counter], EID_LEN);
 
-  // For debugging
-  char eid_hex[41];
-  bin2hex(fmdn_service_data.eid, 20, eid_hex, sizeof(eid_hex));
-  LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
+  // // For debugging
+  // uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
+  // char eid_hex[41];
+  // bin2hex(fmdn_service_data.eid, 20, eid_hex, sizeof(eid_hex));
+  // LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
 }
 
 static void rotate_key(uint8_t *eik) {

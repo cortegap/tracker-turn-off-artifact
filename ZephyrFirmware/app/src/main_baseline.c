@@ -63,17 +63,17 @@ static const struct bt_data adv_data[] = {
 static void rotate_ad(uint8_t *eik, uint8_t counter) {
   int err;
 
-  uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
-  err = generate_eid(eik, timestamp, fmdn_service_data.eid);
+  // uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
+  err = generate_eid(eik, counter * ROTATION_PERIOD_SECONDS, fmdn_service_data.eid);
   if (err) {
     LOG_ERR("EID generation failed (err %d)\n", err);
     return;
   }
 
   // For debugging
-  char eid_hex[41];
-  bin2hex(fmdn_service_data.eid, 20, eid_hex, sizeof(eid_hex));
-  LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
+  // char eid_hex[41];
+  // bin2hex(fmdn_service_data.eid, 20, eid_hex, sizeof(eid_hex));
+  // LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
 }
 
 static void on_connected(struct bt_conn *conn, uint8_t err) {

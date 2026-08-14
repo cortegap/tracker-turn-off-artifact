@@ -37,10 +37,6 @@ struct eik_epoch {
   uint8_t eid[ROTATION_COUNTER_MAX][EID_LEN];
 };
 
-typedef struct __attribute__((packed)) {
-  uint8_t flags_data;
-} fmdn_flags_data_t;
-
 /* Adv Frame, see https://developers.google.com/nearby/fast-pair/specifications/extensions/fmdn#advertised-frames */
 typedef struct __attribute__((packed)) {
   uint16_t service_uuid;
@@ -67,21 +63,10 @@ static int current_epoch = 0;
 static const char *fake_key = "C767DFE5FD7A562F01B16A0892A516A79D3988432D7140ABD2ABC02C96268C90";
 static uint8_t fake_counter = 37;
 
-static fmdn_flags_data_t fmdn_flags_data = {.flags_data = 0x06};
 static fmdn_service_data_bln_t fmdn_service_data_bln = {.service_uuid = 0xFEAA, .frame_type = 0x41, .hashed_flags = 0x01};
 static fmdn_service_data_exb_t fmdn_service_data_exb = {.service_uuid = 0xFEAA, .frame_type = 0x41, .hashed_flags = 0x01};
 
-static const struct bt_data adv_data_bln[] = {
-    BT_DATA(BT_DATA_FLAGS, (unsigned char *)&fmdn_flags_data, sizeof(fmdn_flags_data)),
-    BT_DATA(BT_DATA_SVC_DATA16, (unsigned char *)&fmdn_service_data_bln, sizeof(fmdn_service_data_bln)),
-};
-
-static const struct bt_data adv_data_exb[] = {
-    BT_DATA(BT_DATA_FLAGS, (unsigned char *)&fmdn_flags_data, sizeof(fmdn_flags_data)),
-    BT_DATA(BT_DATA_SVC_DATA16, (unsigned char *)&fmdn_service_data_exb, sizeof(fmdn_service_data_exb)),
-};
-
-void hex_string_to_bytes(const char *hex, uint8_t *bytes, size_t len) {
+static void hex_string_to_bytes(const char *hex, uint8_t *bytes, size_t len) {
   for (size_t i = 0; i < len; i++) {
     sscanf(hex + 2 * i, "%2hhx", &bytes[i]);
   }
@@ -122,8 +107,6 @@ static void suite_setup(void) {
 
 	test_err = bt_enable(NULL);
 	zassert_equal(test_err, 0, "bt_enable failed: %d", test_err);
-
-	size_t count = 1;
 }
 
 static void teardown_error_check(void){

@@ -12,10 +12,17 @@
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/addr.h>
 
-#include "monocypher-ed25519.h"
+#include <zephyr/timing/timing.h>
+#include <zephyr/sys/reboot.h>
+
+
 #include "dult_bt_anos_sig.h"
+#include "monocypher-ed25519.h"
 #include "eid.h"
 #include "sha256.h"
+
+// #define TEST_MAIN_LOOP
+#define ROTATION_PERIOD_SECONDS 2 //16
 
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 
@@ -28,7 +35,6 @@ const char *tag_id = "S3R1AL_NUMBR";
 /* --- MAC rotation modification --- */
 #define ROTATION_COUNTER_MAX 96
 #define ROTATION_PERIOD_MINUTES 1
-#define ROTATION_PERIOD_SECONDS 16
 
 #define PROOF_MAC_LEN 6
 #define PROOF_VEC_LEN 12
@@ -90,7 +96,7 @@ static const struct bt_data adv_data[] = {
 
 static void rotate_ad(uint8_t counter) {
   fmdn_service_data.extra_counter = (counter + epochs[current_epoch].mask) % 256;
-  memcpy(fmdn_service_data.eid, epochs[current_epoch].eid[counter], EID_LEN);
+  memcpy(fmdn_service_data.eid, epochs[current_epoch].eid[counter % ROTATION_COUNTER_MAX], EID_LEN);
 
   // // For debugging
   // uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
@@ -232,6 +238,15 @@ int anos_init(void)
 }
 
 int main(void) {
+
+  #ifdef TEST_MAIN_LOOP
+    timing_t start_time, end_time;
+    uint64_t total_cycles;
+    timing_init();
+    timing_start();
+    start_time = timing_counter_get();
+  #endif
+
   int err;
   uint8_t eik[32];
 
@@ -271,11 +286,22 @@ int main(void) {
     return 0;
   }
 
+  #ifdef TEST_MAIN_LOOP
+    end_time = timing_counter_get();
+    total_cycles = timing_cycles_get(&start_time, &end_time);
+    printk("Setup cycles: %" PRIu64 "\n", total_cycles);
+  #endif
+  
   while(1) {
     k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
-    rotation_counter = (rotation_counter + 1) % ROTATION_COUNTER_MAX;
+
+    #ifdef TEST_MAIN_LOOP
+      start_time = timing_counter_get();
+    #endif
+
+    rotation_counter += 1;
     
-    if (rotation_counter == 0) {
+    if (rotation_counter % ROTATION_COUNTER_MAX == 0) {
       rotate_key(eik);
 
       current_epoch = (current_epoch == 1)? 0: 1;
@@ -295,5 +321,15 @@ int main(void) {
     if (err) { 
       LOG_ERR("advance_extra_byte failed (err %d)", err); 
     }
+
+    #ifdef TEST_MAIN_LOOP
+      end_time = timing_counter_get();
+      total_cycles = timing_cycles_get(&start_time, &end_time);
+      printk("Loop run %u: %" PRIu64 "\n", rotation_counter, total_cycles);
+      if (rotation_counter % ROTATION_COUNTER_MAX == 0) {
+        k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
+        sys_reboot(SYS_REBOOT_COLD);
+      }
+    #endif
   }
 }

@@ -11,12 +11,17 @@
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/conn.h>
 
+#include <zephyr/timing/timing.h>
+#include <zephyr/sys/reboot.h>
+
 #include "dult_bt_anos.h"
 #include "eid.h"
 
 // #define ROTATION_PERIOD_SECONDS 1024 
-#define ROTATION_PERIOD_SECONDS 16 
 #define ROTATION_COUNTER_MAX 96
+
+#define TEST_MAIN_LOOP
+#define ROTATION_PERIOD_SECONDS 2//16 
 
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 
@@ -109,6 +114,15 @@ BT_CONN_CB_DEFINE(conn_callbacks) = {
 };
 
 int main(void) {
+
+  #ifdef TEST_MAIN_LOOP
+    timing_t start_time, end_time;
+    uint64_t total_cycles;
+    timing_init();
+    timing_start();
+    start_time = timing_counter_get();
+  #endif
+
   int err;
   uint8_t eik[32];
 
@@ -142,9 +156,20 @@ int main(void) {
     return 0;
   }
 
+  #ifdef TEST_MAIN_LOOP
+    end_time = timing_counter_get();
+    total_cycles = timing_cycles_get(&start_time, &end_time);
+    printk("Setup cycles: %" PRIu64 "\n", total_cycles);
+  #endif
+  
   while(1) {
     k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
-    rotation_counter = (rotation_counter + 1) % ROTATION_COUNTER_MAX;
+
+    #ifdef TEST_MAIN_LOOP
+      start_time = timing_counter_get();
+    #endif
+
+    rotation_counter += 1;
     rotate_ad(eik, rotation_counter);
     if (finder_connected) {
       LOG_INF("Finder still connected");
@@ -154,5 +179,16 @@ int main(void) {
     if (err) { 
       LOG_ERR("ad update failed (err %d)", err); 
     }
+
+    #ifdef TEST_MAIN_LOOP
+      end_time = timing_counter_get();
+      total_cycles = timing_cycles_get(&start_time, &end_time);
+      printk("Loop run %u: %" PRIu64 "\n", rotation_counter, total_cycles);
+      if (rotation_counter % ROTATION_COUNTER_MAX == 0) {
+        k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
+        sys_reboot(SYS_REBOOT_COLD);
+      }
+    #endif
+
   }
 }

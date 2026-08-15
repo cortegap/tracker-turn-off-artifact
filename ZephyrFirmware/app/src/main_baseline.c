@@ -20,8 +20,11 @@
 // #define ROTATION_PERIOD_SECONDS 1024 
 #define ROTATION_COUNTER_MAX 96
 
-#define TEST_MAIN_LOOP
-#define ROTATION_PERIOD_SECONDS 2//16 
+#ifdef TEST_MAIN_LOOP
+  #define ROTATION_PERIOD_SECONDS 2 
+#else
+  #define ROTATION_PERIOD_SECONDS 16 
+#endif
 
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 
@@ -123,6 +126,11 @@ int main(void) {
     start_time = timing_counter_get();
   #endif
 
+  #ifdef TEST_SOUND
+    timing_init();
+    timing_start();
+  #endif
+
   int err;
   uint8_t eik[32];
 
@@ -135,7 +143,7 @@ int main(void) {
     return 0;
   }
 
-  printk("Bluetooth initialized\n");
+  LOG_INF("Bluetooth initialized\n");
 
   err = anos_init();
   if (err) {

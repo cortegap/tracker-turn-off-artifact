@@ -12,10 +12,17 @@
 #include <zephyr/bluetooth/l2cap.h>
 #include <zephyr/bluetooth/gatt.h>
 
+#include <zephyr/timing/timing.h>
+
 #include "dult_bt_anos_hash.h"
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(dult_bt_anos, CONFIG_APP_LOG_LEVEL);
+
+#ifdef TEST_SOUND
+	timing_t sound_req_start, sound_cb_time, sound_req_stop;
+    uint64_t total_cycles;
+#endif
 
 /* Accessory non-owner GATT service UUIDs defined by the DULT specification. */
 #define BT_UUID_ACCESSORY_NON_OWNER_SERVICE \
@@ -206,7 +213,20 @@ static int handle_sound_start(struct bt_conn *conn,
 	__ASSERT(anos_sound_cb && anos_sound_cb->sound_start,
 		 "DULT ANOS: sound start callback is not populated");
 
+	#ifdef TEST_SOUND
+		sound_cb_time = timing_counter_get();
+		total_cycles = timing_cycles_get(&sound_req_start, &sound_cb_time);
+		printk("Sound start request @callback: %" PRIu64 "\n", total_cycles);
+		sound_cb_time = timing_counter_get();
+	#endif
+
 	anos_sound_cb->sound_start();
+
+	#ifdef TEST_SOUND
+		sound_req_stop = timing_counter_get();
+		total_cycles = timing_cycles_get(&sound_cb_time, &sound_req_stop);
+		printk("Sound start request post callback: %" PRIu64 "\n", total_cycles);
+	#endif
 
 	return 0;
 }
@@ -231,7 +251,21 @@ static int handle_sound_stop(struct bt_conn *conn,
 	__ASSERT(anos_sound_cb && anos_sound_cb->sound_stop,
 		 "DULT ANOS: sound stop callback is not populated");
 
+	#ifdef TEST_SOUND
+		sound_cb_time = timing_counter_get();
+		total_cycles = timing_cycles_get(&sound_req_start, &sound_cb_time);
+		printk("Sound stop request @callback: %" PRIu64 "\n", total_cycles);
+		sound_cb_time = timing_counter_get();
+	#endif
+
 	anos_sound_cb->sound_stop();
+
+	#ifdef TEST_SOUND
+		sound_req_stop = timing_counter_get();
+		total_cycles = timing_cycles_get(&sound_cb_time, &sound_req_stop);
+		printk("Sound stop request post callback: %" PRIu64 "\n", total_cycles);
+		printk("------------------------------------------------\n");
+	#endif
 
 	return 0;
 }
@@ -318,6 +352,9 @@ static ssize_t write_accessory_non_owner(struct bt_conn *conn,
 					 uint16_t offset,
 					 uint8_t flags)
 {
+	#ifdef TEST_SOUND
+		sound_req_start = timing_counter_get();
+	#endif
 	int err = 0;
 	ssize_t res = len;
 	uint16_t opcode_write;

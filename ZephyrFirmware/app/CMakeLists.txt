@@ -16,6 +16,16 @@ else()
     set(anos_src src/dult_bt_anos_hash.c)
 endif()
 
+set(TEST_MODE "" CACHE STRING "test mode: sound | main_loop | turnoff")
+
+if(TEST_MODE STREQUAL "sound")
+    target_compile_definitions(app PRIVATE TEST_SOUND)
+elseif(TEST_MODE STREQUAL "main_loop")
+    target_compile_definitions(app PRIVATE TEST_MAIN_LOOP)
+elseif(TEST_MODE STREQUAL "turnoff")
+    target_compile_definitions(app PRIVATE TEST_TURNOFF)
+endif()
+
 target_sources(app PRIVATE src/main_${VARIANT}.c src/eid.c ${anos_src})
 
 target_include_directories(app PRIVATE include)

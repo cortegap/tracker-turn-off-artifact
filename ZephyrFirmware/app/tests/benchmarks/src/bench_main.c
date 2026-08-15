@@ -78,7 +78,7 @@ static void rotate_ad_bls(uint8_t *eik, uint8_t counter) {
 
 static void rotate_ad_exb(uint8_t counter) {
   fmdn_service_data_exb.extra_counter = (counter + epochs[current_epoch].mask) % 256;
-  memcpy(fmdn_service_data_exb.eid, epochs[current_epoch].eid[counter], EID_LEN);
+  memcpy(fmdn_service_data_exb.eid, epochs[current_epoch].eid[counter % ROTATION_COUNTER_MAX], EID_LEN);
 }
 
 static void gen_all_eids(void) {

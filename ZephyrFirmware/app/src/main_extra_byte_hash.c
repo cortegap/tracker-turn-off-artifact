@@ -22,8 +22,11 @@
 
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 
-#define TEST_MAIN_LOOP
-#define ROTATION_PERIOD_SECONDS 2 //16
+#ifdef TEST_MAIN_LOOP
+  #define ROTATION_PERIOD_SECONDS 2 
+#else
+  #define ROTATION_PERIOD_SECONDS 16 
+#endif
 
 // This is the advertisement key / EID. Change it to your own EID.
 // const char *eid_string = "INSERT_YOUR_ADVERTISEMENT_KEY_HERE";
@@ -246,6 +249,11 @@ int main(void) {
     timing_init();
     timing_start();
     start_time = timing_counter_get();
+  #endif
+
+  #ifdef TEST_SOUND
+    timing_init();
+    timing_start();
   #endif
 
   int err;

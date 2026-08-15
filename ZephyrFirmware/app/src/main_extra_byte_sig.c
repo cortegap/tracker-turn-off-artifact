@@ -12,8 +12,7 @@
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/addr.h>
 
-#include <monocypher-ed25519.h>
-
+#include "monocypher-ed25519.h"
 #include "dult_bt_anos_sig.h"
 #include "eid.h"
 #include "sha256.h"

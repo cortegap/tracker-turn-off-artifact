@@ -12,10 +12,9 @@
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/addr.h>
 
-#include <monocypher-ed25519.h>
-
 #include "dult_bt_anos_hash.h"
 #include "eid.h"
+#include "monocypher-ed25519.h"
 #include "sha256.h"
 
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);

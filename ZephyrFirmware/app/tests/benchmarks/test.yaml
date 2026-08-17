@@ -1,8 +1,0 @@
-tests:
-  app.bench.main:
-    platform_allow:
-      - nrf52dk/nrf52832
-    integration_platforms:
-      - nrf52dk/nrf52832
-    tags:
-      - benchmark

@@ -15,25 +15,24 @@
 #include <zephyr/timing/timing.h>
 #include <zephyr/sys/reboot.h>
 
-
-#include "dult_bt_anos_sig.h"
-#include "monocypher-ed25519.h"
+#include "dult_bt_anos_hash.h"
 #include "eid.h"
+#include "monocypher-ed25519.h"
 #include "sha256.h"
 
+LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 
 #ifdef TEST_MAIN_LOOP
   #define ROTATION_PERIOD_SECONDS 2 
+#elif defined(TEST_TURNOFF)
+  #define ROTATION_PERIOD_SECONDS 8
 #else
   #define ROTATION_PERIOD_SECONDS 16 
 #endif
 
-LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
-
 // This is the advertisement key / EID. Change it to your own EID.
 // const char *eid_string = "INSERT_YOUR_ADVERTISEMENT_KEY_HERE";
 const char *eik_string = "ca2f70c8fbbe8dbe68388dfeb36c953110d25203b83f1c8cdc259780cd1ca803";
-const char *server_vk = "4e6e5bd884721777d9f06e20af6db02a8ab5cddaf83afc0e5ff9ac7e83f26f38";
 const char *tag_id = "S3R1AL_NUMBR";
 
 /* --- MAC rotation modification --- */
@@ -42,7 +41,7 @@ const char *tag_id = "S3R1AL_NUMBR";
 
 #define PROOF_MAC_LEN 6
 #define PROOF_VEC_LEN 12
-#define PROOF_SIG_LEN 64
+#define PROOF_HASH_LEN 20
 #define PROOF_IDX_LEN 1
 
 #define TAG_ID_LEN 12
@@ -59,7 +58,6 @@ struct eik_epoch {
 
 static struct eik_epoch epochs[2];
 static int current_epoch = 0;
-static uint8_t vk[32];
 
 static uint8_t rotation_counter = 0;
 static bool finder_connected;
@@ -102,7 +100,7 @@ static void rotate_ad(uint8_t counter) {
   fmdn_service_data.extra_counter = (counter + epochs[current_epoch].mask) % 256;
   memcpy(fmdn_service_data.eid, epochs[current_epoch].eid[counter % ROTATION_COUNTER_MAX], EID_LEN);
 
-  // // For debugging
+  // For debugging
   // uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
   // char eid_hex[41];
   // bin2hex(fmdn_service_data.eid, 20, eid_hex, sizeof(eid_hex));
@@ -171,11 +169,11 @@ static void sound_stop(void)
     dult_bt_anos_sound_state_change_notify(false);
 }
 
-static void verify_signature(const uint8_t *proof, size_t len){
+static void verify_hash(const uint8_t *proof, size_t len){
   const uint8_t *mac = proof;
   const uint8_t *ind_vector = proof + PROOF_MAC_LEN;
   const uint8_t *start_idx = proof + PROOF_MAC_LEN + PROOF_VEC_LEN;
-  const uint8_t *signature = proof + PROOF_MAC_LEN + PROOF_VEC_LEN + PROOF_IDX_LEN;
+  const uint8_t *hash = proof + PROOF_MAC_LEN + PROOF_VEC_LEN + PROOF_IDX_LEN;
 
   int epoch_id = -1;
   if (memcmp(epochs[current_epoch].mac.a.val, mac, 6) == 0) {
@@ -187,7 +185,6 @@ static void verify_signature(const uint8_t *proof, size_t len){
     IF_ENABLED(CONFIG_LOG, (log_panic();));
     return;
   }
-
   static uint8_t msg[ROTATION_COUNTER_MAX * EID_LEN];
   size_t msg_len = 0;
   uint8_t shift = (*start_idx - epochs[epoch_id].mask + 256) % 256;
@@ -200,16 +197,21 @@ static void verify_signature(const uint8_t *proof, size_t len){
     }
   }
   
-  LOG_HEXDUMP_INF(msg, msg_len, "msg");
-  LOG_HEXDUMP_INF(vk, 32, "vk");
-  LOG_HEXDUMP_INF(signature, 64, "sig");
+  uint8_t sha_out[32];
+  // LOG_HEXDUMP_INF(msg, msg_len, "msg");
+  // LOG_HEXDUMP_INF(hash, 20, "hash in");
 
-  int err = crypto_ed25519_check(signature, vk, msg, msg_len);
-  if (err != 0) {
-    LOG_ERR("Signature verification failed");
+  SHA256_CTX ctx;
+  sha256_init(&ctx);
+  sha256_update(&ctx, msg, msg_len);
+  sha256_final(&ctx, sha_out);
+  // LOG_HEXDUMP_INF(sha_out, 32, "sha out");
+
+  if (memcmp(sha_out, hash, PROOF_HASH_LEN) != 0) {
+    LOG_ERR("Hash verification failed");
     IF_ENABLED(CONFIG_LOG, (log_panic();));
     return;
-  } 
+  }
 
   uint8_t secret[TURNOFF_RESP_LEN];
   memcpy(secret, tag_id, TAG_ID_LEN);
@@ -221,6 +223,11 @@ static void power_off(){
   bt_le_adv_stop();
   LOG_INF("Will turnoff now");
   IF_ENABLED(CONFIG_LOG, (log_panic();));
+
+  #ifdef TEST_TURNOFF
+    k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
+    sys_reboot(SYS_REBOOT_COLD);
+  #endif
   sys_poweroff();
 }
 
@@ -230,7 +237,7 @@ static const struct dult_bt_anos_sound_cb sound_cb = {
 };
 
 static const struct dult_bt_anos_turnoff_cb turnoff_cb = {
-    .verify_signature = verify_signature,
+    .verify_hash = verify_hash,
 	  .power_off = power_off,
 };
 
@@ -256,11 +263,15 @@ int main(void) {
     timing_start();
   #endif
 
+  #ifdef TEST_TURNOFF
+    timing_init();
+    timing_start();
+  #endif
+
   int err;
   uint8_t eik[32];
 
   hex_string_to_bytes(eik_string, eik, 32);
-  hex_string_to_bytes(server_vk, vk, 32);
   memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
 
   gen_all_eids();
@@ -300,7 +311,7 @@ int main(void) {
     total_cycles = timing_cycles_get(&start_time, &end_time);
     printk("Setup cycles: %" PRIu64 "\n", total_cycles);
   #endif
-  
+
   while(1) {
     k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
 

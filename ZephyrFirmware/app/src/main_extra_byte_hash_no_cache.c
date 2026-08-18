@@ -24,6 +24,8 @@ LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 
 #ifdef TEST_MAIN_LOOP
   #define ROTATION_PERIOD_SECONDS 2 
+#elif defined(TEST_TURNOFF)
+  #define ROTATION_PERIOD_SECONDS 8
 #else
   #define ROTATION_PERIOD_SECONDS 16 
 #endif
@@ -51,7 +53,6 @@ struct eik_epoch {
   bt_addr_le_t mac;
   uint8_t mask;
   uint8_t eik[EIK_LEN];
-  uint8_t eid[ROTATION_COUNTER_MAX][EID_LEN];
 };
 
 static struct eik_epoch epochs[2];
@@ -94,9 +95,15 @@ static const struct bt_data adv_data[] = {
     BT_DATA(BT_DATA_SVC_DATA16, (unsigned char *)&fmdn_service_data, sizeof(fmdn_service_data)),
 };
 
-static void rotate_ad(uint8_t counter) {
+static void rotate_ad(uint8_t *eik, uint8_t counter) {
+  int err;
+  // uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
   fmdn_service_data.extra_counter = (counter + epochs[current_epoch].mask) % 256;
-  memcpy(fmdn_service_data.eid, epochs[current_epoch].eid[counter % ROTATION_COUNTER_MAX], EID_LEN);
+  err = generate_eid(eik, counter * ROTATION_PERIOD_SECONDS, fmdn_service_data.eid);
+  if (err) {
+    LOG_ERR("EID generation failed (err %d)\n", err);
+    return;
+  }
 
   // For debugging
   // uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
@@ -110,17 +117,6 @@ static void rotate_key(uint8_t *eik) {
   sha256_init(&ctx);
   sha256_update(&ctx, eik, 32);
   sha256_final(&ctx, eik);
-}
-
-static void gen_all_eids(void) {
-  int err;
-  for (int i = 0; i < ROTATION_COUNTER_MAX; i++) {
-    err = generate_eid(epochs[current_epoch].eik, i * ROTATION_PERIOD_SECONDS, epochs[current_epoch].eid[i]);
-    if (err) {
-      LOG_ERR("EID generation failed (err %d)\n", err);
-      return;
-    }
-  }
 }
 
 static void on_connected(struct bt_conn *conn, uint8_t err) {
@@ -168,6 +164,8 @@ static void sound_stop(void)
 }
 
 static void verify_hash(const uint8_t *proof, size_t len){
+  int err;
+  uint8_t eid[20];
   const uint8_t *mac = proof;
   const uint8_t *ind_vector = proof + PROOF_MAC_LEN;
   const uint8_t *start_idx = proof + PROOF_MAC_LEN + PROOF_VEC_LEN;
@@ -190,7 +188,12 @@ static void verify_hash(const uint8_t *proof, size_t len){
   for (uint8_t i = 0; i < ROTATION_COUNTER_MAX; i++) {
     if (ind_vector[i / 8] & (1 << (7 - (i % 8)))) {
       uint8_t j = (i + shift) % ROTATION_COUNTER_MAX;
-      memcpy(msg + msg_len, epochs[epoch_id].eid[j], EID_LEN);
+      err = generate_eid(epochs[epoch_id].eik, j * ROTATION_PERIOD_SECONDS, eid);
+      if (err) {
+        LOG_ERR("EID generation failed (err %d)\n", err);
+        return;
+      }
+      memcpy(msg + msg_len, eid, EID_LEN);
       msg_len += EID_LEN;
     }
   }
@@ -221,6 +224,11 @@ static void power_off(){
   bt_le_adv_stop();
   LOG_INF("Will turnoff now");
   IF_ENABLED(CONFIG_LOG, (log_panic();));
+
+  #ifdef TEST_TURNOFF
+    k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
+    sys_reboot(SYS_REBOOT_COLD);
+  #endif
   sys_poweroff();
 }
 
@@ -251,20 +259,14 @@ int main(void) {
     start_time = timing_counter_get();
   #endif
 
-  #ifdef TEST_SOUND
-    timing_init();
-    timing_start();
-  #endif
-
   int err;
   uint8_t eik[32];
 
   hex_string_to_bytes(eik_string, eik, 32);
   memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
 
-  gen_all_eids();
   sys_rand_get(&epochs[current_epoch].mask, sizeof(epochs[current_epoch].mask));
-  rotate_ad(rotation_counter);
+  rotate_ad(eik, rotation_counter);
 
   err = bt_enable(NULL);
   if (err) {
@@ -318,10 +320,9 @@ int main(void) {
       bt_addr_le_copy(&epochs[current_epoch].mac, &addr);
 
       memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
-      gen_all_eids();
     }
 
-    rotate_ad(rotation_counter);
+    rotate_ad(eik, rotation_counter);
     if (finder_connected) {
       continue; 
     } 

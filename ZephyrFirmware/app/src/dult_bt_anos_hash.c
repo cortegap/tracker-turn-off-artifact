@@ -12,7 +12,7 @@
 #include <zephyr/bluetooth/l2cap.h>
 #include <zephyr/bluetooth/gatt.h>
 
-#include <zephyr/timing/timing.h>
+#include <zephyr/kernel.h>
 
 #include "dult_bt_anos_hash.h"
 
@@ -20,8 +20,11 @@
 LOG_MODULE_REGISTER(dult_bt_anos, CONFIG_APP_LOG_LEVEL);
 
 #ifdef TEST_SOUND
-	timing_t sound_req_start, sound_cb_time, sound_req_stop;
-    uint64_t total_cycles;
+	int64_t sound_req_start, sound_cb_time, sound_req_stop, total_cycles;
+#endif
+
+#ifdef TEST_TURNOFF
+	int64_t turnoff_req_start, turnoff_cb_time, turnoff_req_stop, total_cycles;
 #endif
 
 /* Accessory non-owner GATT service UUIDs defined by the DULT specification. */
@@ -214,18 +217,16 @@ static int handle_sound_start(struct bt_conn *conn,
 		 "DULT ANOS: sound start callback is not populated");
 
 	#ifdef TEST_SOUND
-		sound_cb_time = timing_counter_get();
-		total_cycles = timing_cycles_get(&sound_req_start, &sound_cb_time);
-		printk("Sound start request @callback: %" PRIu64 "\n", total_cycles);
-		sound_cb_time = timing_counter_get();
+		total_cycles = k_uptime_delta(sound_req_start);
+		printk("Sound start request @callback: %" PRId64 "\n", total_cycles);
+		sound_cb_time = k_uptime_get();
 	#endif
 
 	anos_sound_cb->sound_start();
 
 	#ifdef TEST_SOUND
-		sound_req_stop = timing_counter_get();
-		total_cycles = timing_cycles_get(&sound_cb_time, &sound_req_stop);
-		printk("Sound start request post callback: %" PRIu64 "\n", total_cycles);
+		total_cycles = tk_uptime_delta(sound_cb_time);
+		printk("Sound start request post callback: %" PRId64 "\n", total_cycles);
 	#endif
 
 	return 0;
@@ -252,18 +253,16 @@ static int handle_sound_stop(struct bt_conn *conn,
 		 "DULT ANOS: sound stop callback is not populated");
 
 	#ifdef TEST_SOUND
-		sound_cb_time = timing_counter_get();
-		total_cycles = timing_cycles_get(&sound_req_start, &sound_cb_time);
-		printk("Sound stop request @callback: %" PRIu64 "\n", total_cycles);
-		sound_cb_time = timing_counter_get();
+		total_cycles = k_uptime_delta(sound_req_start);
+		printk("Sound stop request @callback: %" PRId64 "\n", total_cycles);
+		sound_cb_time = k_uptime_get();
 	#endif
 
 	anos_sound_cb->sound_stop();
 
 	#ifdef TEST_SOUND
-		sound_req_stop = timing_counter_get();
-		total_cycles = timing_cycles_get(&sound_cb_time, &sound_req_stop);
-		printk("Sound stop request post callback: %" PRIu64 "\n", total_cycles);
+		total_cycles = k_uptime_delta(sound_cb_time);
+		printk("Sound stop request post callback: %" PRId64 "\n", total_cycles);
 		printk("------------------------------------------------\n");
 	#endif
 
@@ -294,7 +293,18 @@ static int handle_turnoff_proof(struct bt_conn *conn, const struct bt_gatt_attr 
 	__ASSERT(anos_turnoff_cb && anos_turnoff_cb->verify_hash,
 		 "DULT ANOS: turnoff proof verification callback is not populated");
 
+	#ifdef TEST_TURNOFF
+		total_cycles = tk_uptime_delta(turnoff_req_start);
+		printk("Turnoff request @callback: %" PRId64 "\n", total_cycles);
+		turnoff_cb_time = k_uptime_get();
+	#endif
+	
 	anos_turnoff_cb->verify_hash(proof, proof_len);
+
+	#ifdef TEST_TURNOFF
+		total_cycles = tk_uptime_delta(turnoff_cb_time);
+		printk("Turnoff request post callback: %" PRId64 "\n", total_cycles);
+	#endif
 
 	return 0;
 }
@@ -353,8 +363,13 @@ static ssize_t write_accessory_non_owner(struct bt_conn *conn,
 					 uint8_t flags)
 {
 	#ifdef TEST_SOUND
-		sound_req_start = timing_counter_get();
+		sound_req_start = k_uptime_get();;
 	#endif
+
+	#ifdef TEST_TURNOFF
+		turnoff_req_start = k_uptime_get();
+	#endif
+
 	int err = 0;
 	ssize_t res = len;
 	uint16_t opcode_write;

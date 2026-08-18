@@ -10,7 +10,7 @@ set(VARIANT "baseline" CACHE STRING "firmware variant to build")
 
 if(VARIANT STREQUAL "baseline" OR VARIANT STREQUAL "baseline_bw")
     set(anos_src src/dult_bt_anos.c)
-elseif(VARIANT STREQUAL "extra_byte_sig" OR VARIANT STREQUAL "mac_rotation_sig")
+elseif(VARIANT STREQUAL "extra_byte_sig_cache" OR VARIANT STREQUAL "extra_byte_sig_no_cache")
     set(anos_src src/dult_bt_anos_sig.c)
 else()
     set(anos_src src/dult_bt_anos_hash.c)

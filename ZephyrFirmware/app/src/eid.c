@@ -19,6 +19,15 @@
 static psa_key_id_t eid_key = PSA_KEY_ID_NULL;
 static const char SECP160R1_N[] = "0100000000000000000001F4C8F927AED3CA752257";
 
+int aes_encrypt32(const uint8_t* aes_in, uint8_t* aes_out) {
+    size_t olen;
+    if (psa_cipher_encrypt(eid_key, PSA_ALG_ECB_NO_PADDING, aes_in, 32, aes_out, 32, &olen)!= 0) {
+        return -1;
+    }
+
+    return 0;
+}
+
 /* Algorithm adapted from: https://github.com/leonboe1/GoogleFindMyTools/blob/main/FMDNCrypto/eid_generator.py */
 static int calculate_r(uint32_t timestamp, uint8_t r_out[CURVE_LEN]) {
     uint8_t ts_bytes[4];
@@ -28,7 +37,6 @@ static int calculate_r(uint32_t timestamp, uint8_t r_out[CURVE_LEN]) {
     char n_hex[65];
     char c_hex[BN_HEX + 1];
     size_t nlen;
-    size_t olen;
     struct bn a, b, c;
 
     timestamp &= ~((1U << K) - 1U);
@@ -41,11 +49,7 @@ static int calculate_r(uint32_t timestamp, uint8_t r_out[CURVE_LEN]) {
     data[27] = K;
     memcpy(&data[28], ts_bytes, 4);
 
-    // memcpy(r_prime, data, sizeof(r_prime));
-    // AES_init_ctx(&ctx, eik);
-    // AES_ECB_encrypt(&ctx, r_prime);        /* bytes 0..15  */
-    // AES_ECB_encrypt(&ctx, r_prime + 16);   /* bytes 16..31 */
-	if (psa_cipher_encrypt(eid_key, PSA_ALG_ECB_NO_PADDING, data, 32, r_prime, 32, &olen)!= 0) {
+	if (aes_encrypt32(data, r_prime)!= 0) {
         return -1;
     }
 

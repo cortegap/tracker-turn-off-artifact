@@ -112,15 +112,12 @@ static void rotate_ad(uint8_t counter) {
 
 static int rotate_key(uint8_t *eik) {
   int err;
-  uint8_t tmp[32];
-  size_t hash_length;
-
-  err = psa_hash_compute(PSA_ALG_SHA_256, eik, 32, tmp, sizeof(tmp), &hash_length);
+  static const uint8_t aes_in[32] = { [31] = 1 };
+  err = aes_encrypt32(aes_in, eik);
   if (err) {
       return err;
   }
 
-  memcpy(eik, tmp, 32);
   return 0;
 }
 

@@ -33,15 +33,8 @@ target_include_directories(app PRIVATE include)
 target_sources(app PRIVATE micro-ecc/uECC.c)  
 target_include_directories(app PRIVATE micro-ecc)
 
-target_sources(app PRIVATE tiny-AES-c/aes.c)
-target_include_directories(app PRIVATE tiny-AES-c)
-target_compile_definitions(app PRIVATE AES256=1)
-
 target_sources(app PRIVATE tiny-bignum-c/bn.c)
 target_include_directories(app PRIVATE tiny-bignum-c)
-
-target_sources(app PRIVATE crypto-algorithms/sha256.c)
-target_include_directories(app PRIVATE crypto-algorithms)
 
 target_sources(app PRIVATE monocypher/monocypher.c monocypher/monocypher-ed25519.c)
 target_include_directories(app PRIVATE monocypher)

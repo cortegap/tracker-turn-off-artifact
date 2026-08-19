@@ -15,10 +15,11 @@
 #include <zephyr/timing/timing.h>
 #include <zephyr/sys/reboot.h>
 
+#include <psa/crypto.h>
+
 #include "dult_bt_anos_hash.h"
 #include "eid.h"
 #include "monocypher-ed25519.h"
-#include "sha256.h"
 
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 
@@ -107,17 +108,24 @@ static void rotate_ad(uint8_t counter) {
   // LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
 }
 
-static void rotate_key(uint8_t *eik) {
-  SHA256_CTX ctx;
-  sha256_init(&ctx);
-  sha256_update(&ctx, eik, 32);
-  sha256_final(&ctx, eik);
+static int rotate_key(uint8_t *eik) {
+  int err;
+  uint8_t tmp[32];
+  size_t hash_length;
+
+  err = psa_hash_compute(PSA_ALG_SHA_256, eik, 32, tmp, sizeof(tmp), &hash_length);
+  if (err) {
+      return err;
+  }
+
+  memcpy(eik, tmp, 32);
+  return 0;
 }
 
 static void gen_all_eids(void) {
   int err;
   for (int i = 0; i < ROTATION_COUNTER_MAX; i++) {
-    err = generate_eid(epochs[current_epoch].eik, i * ROTATION_PERIOD_SECONDS, epochs[current_epoch].eid[i]);
+    err = generate_eid(i * ROTATION_PERIOD_SECONDS, epochs[current_epoch].eid[i]);
     if (err) {
       LOG_ERR("EID generation failed (err %d)\n", err);
       return;
@@ -174,6 +182,8 @@ static void verify_hash(const uint8_t *proof, size_t len){
   const uint8_t *ind_vector = proof + PROOF_MAC_LEN;
   const uint8_t *start_idx = proof + PROOF_MAC_LEN + PROOF_VEC_LEN;
   const uint8_t *hash = proof + PROOF_MAC_LEN + PROOF_VEC_LEN + PROOF_IDX_LEN;
+  psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
+  psa_hash_setup(&op, PSA_ALG_SHA_256);
 
   int epoch_id = -1;
   if (memcmp(epochs[current_epoch].mac.a.val, mac, 6) == 0) {
@@ -185,26 +195,22 @@ static void verify_hash(const uint8_t *proof, size_t len){
     IF_ENABLED(CONFIG_LOG, (log_panic();));
     return;
   }
-  static uint8_t msg[ROTATION_COUNTER_MAX * EID_LEN];
-  size_t msg_len = 0;
+
   uint8_t shift = (*start_idx - epochs[epoch_id].mask + 256) % 256;
 
   for (uint8_t i = 0; i < ROTATION_COUNTER_MAX; i++) {
     if (ind_vector[i / 8] & (1 << (7 - (i % 8)))) {
       uint8_t j = (i + shift) % ROTATION_COUNTER_MAX;
-      memcpy(msg + msg_len, epochs[epoch_id].eid[j], EID_LEN);
-      msg_len += EID_LEN;
+      psa_hash_update(&op, epochs[epoch_id].eid[j], EID_LEN);
     }
   }
   
   uint8_t sha_out[32];
+  size_t hash_length;
+  psa_hash_finish(&op, sha_out, sizeof(sha_out), &hash_length);
   // LOG_HEXDUMP_INF(msg, msg_len, "msg");
   // LOG_HEXDUMP_INF(hash, 20, "hash in");
 
-  SHA256_CTX ctx;
-  sha256_init(&ctx);
-  sha256_update(&ctx, msg, msg_len);
-  sha256_final(&ctx, sha_out);
   // LOG_HEXDUMP_INF(sha_out, 32, "sha out");
 
   if (memcmp(sha_out, hash, PROOF_HASH_LEN) != 0) {
@@ -273,6 +279,11 @@ int main(void) {
 
   hex_string_to_bytes(eik_string, eik, 32);
   memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
+  err = eid_set_key(eik);
+  if (err) {
+    LOG_ERR("PSA key import failed (err %d)\n", err);
+    return 0;
+  }
 
   gen_all_eids();
   sys_rand_get(&epochs[current_epoch].mask, sizeof(epochs[current_epoch].mask));
@@ -322,8 +333,18 @@ int main(void) {
     rotation_counter += 1;
     
     if (rotation_counter % ROTATION_COUNTER_MAX == 0) {
-      rotate_key(eik);
-
+      err = rotate_key(eik);
+      if (err) {
+        LOG_ERR("key rotation failed (err %d)\n", err);
+        return 0;
+      }
+      
+      err = eid_set_key(eik);
+      if (err) {
+        LOG_ERR("PSA key import failed (err %d)\n", err);
+        return 0;
+      }
+      
       current_epoch = (current_epoch == 1)? 0: 1;
       sys_rand_get(&epochs[current_epoch].mask, sizeof(epochs[current_epoch].mask));
       bt_id_get(&addr, &count);

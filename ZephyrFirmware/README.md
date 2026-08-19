@@ -65,8 +65,7 @@ rm -rf micro-ecc/.git tiny-AES-c/.git tiny-bignum-c/.git crypto-algorithms/.git
 ``` 
 
 TODO 
-- micro-ecc commit 541b3a7
-- tiny-AES commit 2385675
+- micro-ecc commit 541b3a7 -- remove higher curves
 - tiny-bignum commit 2ffac69
 
 ## Building

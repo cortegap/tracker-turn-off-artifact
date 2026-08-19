@@ -19,7 +19,6 @@
 #include "dult_bt_anos_sig.h"
 #include "monocypher-ed25519.h"
 #include "eid.h"
-#include "sha256.h"
 
 
 #ifdef TEST_MAIN_LOOP
@@ -111,17 +110,24 @@ static void rotate_ad(uint8_t counter) {
   // LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
 }
 
-static void rotate_key(uint8_t *eik) {
-  SHA256_CTX ctx;
-  sha256_init(&ctx);
-  sha256_update(&ctx, eik, 32);
-  sha256_final(&ctx, eik);
+static int rotate_key(uint8_t *eik) {
+  int err;
+  uint8_t tmp[32];
+  size_t hash_length;
+
+  err = psa_hash_compute(PSA_ALG_SHA_256, eik, 32, tmp, sizeof(tmp), &hash_length);
+  if (err) {
+      return err;
+  }
+
+  memcpy(eik, tmp, 32);
+  return 0;
 }
 
 static void gen_all_eids(void) {
   int err;
   for (int i = 0; i < ROTATION_COUNTER_MAX; i++) {
-    err = generate_eid(epochs[current_epoch].eik, i * ROTATION_PERIOD_SECONDS, epochs[current_epoch].eid[i]);
+    err = generate_eid(i * ROTATION_PERIOD_SECONDS, epochs[current_epoch].eid[i]);
     if (err) {
       LOG_ERR("EID generation failed (err %d)\n", err);
       return;
@@ -274,6 +280,11 @@ int main(void) {
   hex_string_to_bytes(eik_string, eik, 32);
   hex_string_to_bytes(server_vk, vk, 32);
   memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
+  err = eid_set_key(eik);
+  if (err) {
+    LOG_ERR("PSA key import failed (err %d)\n", err);
+    return 0;
+  }
 
   gen_all_eids();
   sys_rand_get(&epochs[current_epoch].mask, sizeof(epochs[current_epoch].mask));
@@ -323,7 +334,17 @@ int main(void) {
     rotation_counter += 1;
     
     if (rotation_counter % ROTATION_COUNTER_MAX == 0) {
-      rotate_key(eik);
+      err = rotate_key(eik);
+      if (err) {
+        LOG_ERR("key rotation failed (err %d)\n", err);
+        return 0;
+      }
+
+      err = eid_set_key(eik);
+      if (err) {
+        LOG_ERR("PSA key import failed (err %d)\n", err);
+        return 0;
+      }
 
       current_epoch = (current_epoch == 1)? 0: 1;
       sys_rand_get(&epochs[current_epoch].mask, sizeof(epochs[current_epoch].mask));

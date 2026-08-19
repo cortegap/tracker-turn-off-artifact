@@ -18,8 +18,6 @@
 #include "dult_bt_anos_sig.h"
 #include "monocypher-ed25519.h"
 #include "eid.h"
-#include "sha256.h"
-
 
 #ifdef TEST_MAIN_LOOP
   #define ROTATION_PERIOD_SECONDS 2 
@@ -99,11 +97,11 @@ static const struct bt_data adv_data[] = {
     BT_DATA(BT_DATA_SVC_DATA16, (unsigned char *)&fmdn_service_data, sizeof(fmdn_service_data)),
 };
 
-static void rotate_ad(uint8_t *eik, uint8_t counter) {
+static void rotate_ad(uint8_t counter) {
   int err;
   // uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
   fmdn_service_data.extra_counter = (counter + epochs[current_epoch].mask) % 256;
-  err = generate_eid(eik, counter * ROTATION_PERIOD_SECONDS, fmdn_service_data.eid);
+  err = generate_eid(counter * ROTATION_PERIOD_SECONDS, fmdn_service_data.eid);
   if (err) {
     LOG_ERR("EID generation failed (err %d)\n", err);
     return;
@@ -115,11 +113,18 @@ static void rotate_ad(uint8_t *eik, uint8_t counter) {
   // LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
 }
 
-static void rotate_key(uint8_t *eik) {
-  SHA256_CTX ctx;
-  sha256_init(&ctx);
-  sha256_update(&ctx, eik, 32);
-  sha256_final(&ctx, eik);
+static int rotate_key(uint8_t *eik) {
+  int err;
+  uint8_t tmp[32];
+  size_t hash_length;
+
+  err = psa_hash_compute(PSA_ALG_SHA_256, eik, 32, tmp, sizeof(tmp), &hash_length);
+  if (err) {
+      return err;
+  }
+
+  memcpy(eik, tmp, 32);
+  return 0;
 }
 
 static void on_connected(struct bt_conn *conn, uint8_t err) {
@@ -179,6 +184,11 @@ static void verify_signature(const uint8_t *proof, size_t len){
     epoch_id = current_epoch;
   } else if (memcmp(epochs[1 - current_epoch].mac.a.val, mac, 6) == 0) {
     epoch_id = 1 - current_epoch;
+    err = eid_set_key(epochs[epoch_id].eik);
+    if (err) {
+      LOG_ERR("EID generation failed (err %d)\n", err);
+      return;
+    }
   } 
   else {
     IF_ENABLED(CONFIG_LOG, (log_panic();));
@@ -192,13 +202,21 @@ static void verify_signature(const uint8_t *proof, size_t len){
   for (uint8_t i = 0; i < ROTATION_COUNTER_MAX; i++) {
     if (ind_vector[i / 8] & (1 << (7 - (i % 8)))) {
       uint8_t j = (i + shift) % ROTATION_COUNTER_MAX;
-      err = generate_eid(epochs[epoch_id].eik, j * ROTATION_PERIOD_SECONDS, eid);
+      err = generate_eid(j * ROTATION_PERIOD_SECONDS, eid);
       if (err) {
         LOG_ERR("EID generation failed (err %d)\n", err);
-        return;
+        break;
       }
       memcpy(msg + msg_len, eid, EID_LEN);
       msg_len += EID_LEN;
+    }
+  }
+
+  if (epoch_id != current_epoch) {
+    err = eid_set_key(epochs[current_epoch].eik); 
+    if (err) { 
+      LOG_ERR("Key reset failed (err %d)\n", err);
+      return; 
     }
   }
   
@@ -264,9 +282,14 @@ int main(void) {
   hex_string_to_bytes(eik_string, eik, 32);
   hex_string_to_bytes(server_vk, vk, 32);
   memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
+  err = eid_set_key(eik);
+  if (err) {
+    LOG_ERR("PSA key import failed (err %d)\n", err);
+    return 0;
+  }
 
   sys_rand_get(&epochs[current_epoch].mask, sizeof(epochs[current_epoch].mask));
-  rotate_ad(eik, rotation_counter);
+  rotate_ad(rotation_counter);
 
   err = bt_enable(NULL);
   if (err) {
@@ -312,7 +335,17 @@ int main(void) {
     rotation_counter += 1;
     
     if (rotation_counter % ROTATION_COUNTER_MAX == 0) {
-      rotate_key(eik);
+      err = rotate_key(eik);
+      if (err) {
+        LOG_ERR("key rotation failed (err %d)\n", err);
+        return 0;
+      }
+
+      err = eid_set_key(eik);
+      if (err) {
+        LOG_ERR("PSA key import failed (err %d)\n", err);
+        return 0;
+      }
 
       current_epoch = (current_epoch == 1)? 0: 1;
       sys_rand_get(&epochs[current_epoch].mask, sizeof(epochs[current_epoch].mask));
@@ -322,7 +355,7 @@ int main(void) {
       memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
     }
 
-    rotate_ad(eik, rotation_counter);
+    rotate_ad(rotation_counter);
     if (finder_connected) {
       continue; 
     } 

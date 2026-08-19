@@ -15,6 +15,7 @@
 #include <zephyr/sys/reboot.h>
 
 #include "dult_bt_anos.h"
+// #include "aes.h"
 #include "eid.h"
 
 // #define ROTATION_PERIOD_SECONDS 1024 
@@ -68,11 +69,11 @@ static const struct bt_data adv_data[] = {
 
 };
 
-static void rotate_ad(uint8_t *eik, uint8_t counter) {
+static void rotate_ad(uint8_t counter) {
   int err;
 
   // uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
-  err = generate_eid(eik, counter * ROTATION_PERIOD_SECONDS, fmdn_service_data.eid);
+  err = generate_eid(counter * ROTATION_PERIOD_SECONDS, fmdn_service_data.eid);
   if (err) {
     LOG_ERR("EID generation failed (err %d)\n", err);
     return;
@@ -135,7 +136,13 @@ int main(void) {
   uint8_t eik[32];
 
   hex_string_to_bytes(eik_string, eik, 32);
-  rotate_ad(eik, rotation_counter);
+  err = eid_set_key(eik);
+  if (err) {
+    LOG_ERR("PSA key import failed (err %d)\n", err);
+    return 0;
+  }
+
+  rotate_ad(rotation_counter);
 
   err = bt_enable(NULL);
   if (err) {
@@ -178,7 +185,7 @@ int main(void) {
     #endif
 
     rotation_counter += 1;
-    rotate_ad(eik, rotation_counter);
+    rotate_ad(rotation_counter);
     if (finder_connected) {
       LOG_INF("Finder still connected");
       continue; 

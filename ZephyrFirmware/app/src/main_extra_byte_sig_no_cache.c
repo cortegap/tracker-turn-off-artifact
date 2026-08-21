@@ -12,7 +12,6 @@
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/addr.h>
 
-#include <zephyr/timing/timing.h>
 #include <zephyr/sys/reboot.h>
 
 #include "dult_bt_anos_sig.h"
@@ -21,10 +20,15 @@
 
 #ifdef TEST_MAIN_LOOP
   #define ROTATION_PERIOD_SECONDS 2 
-#elif defined(TEST_TURNOFF)
-  #define ROTATION_PERIOD_SECONDS 8
 #else
   #define ROTATION_PERIOD_SECONDS 16 
+#endif
+
+#ifdef TEST_TURNOFF
+  static const bt_addr_le_t epoch_macs[2] = {
+    { .type = BT_ADDR_LE_RANDOM, .a = { .val = { 0x00, 0x11, 0x22, 0x33, 0x44, 0xF0 } } },
+    { .type = BT_ADDR_LE_RANDOM, .a = { .val = { 0x01, 0x11, 0x22, 0x33, 0x44, 0xF0 } } },
+  };
 #endif
 
 LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
@@ -100,12 +104,12 @@ static const struct bt_data adv_data[] = {
 static void rotate_ad(uint8_t counter) {
   int err;
   // uint32_t timestamp = counter * ROTATION_PERIOD_SECONDS;
-  fmdn_service_data.extra_counter = (counter + epochs[current_epoch].mask) % 256;
   err = generate_eid(counter * ROTATION_PERIOD_SECONDS, fmdn_service_data.eid);
   if (err) {
     LOG_ERR("EID generation failed (err %d)\n", err);
     return;
   }
+  fmdn_service_data.extra_counter = (counter + epochs[current_epoch].mask) % 256;
 
   // For debugging
   // char eid_hex[41];
@@ -184,17 +188,21 @@ static void verify_signature(const uint8_t *proof, size_t len){
     err = eid_set_key(epochs[epoch_id].eik);
     if (err) {
       LOG_ERR("EID generation failed (err %d)\n", err);
+      dult_bt_anos_turnoff_proof_output(false, NULL, 0);
       return;
     }
   } 
   else {
+    LOG_ERR("Wrong mac\n");
     IF_ENABLED(CONFIG_LOG, (log_panic();));
+    dult_bt_anos_turnoff_proof_output(false, NULL, 0);
     return;
   }
 
   static uint8_t msg[THETA * EID_LEN];
   size_t msg_len = 0;
   uint8_t shift = (*start_idx - epochs[epoch_id].mask + 256) % 256;
+  int fail = 0;
 
   for (uint8_t i = 0; i < ROTATION_COUNTER_MAX; i++) {
     if (ind_vector[i / 8] & (1 << (7 - (i % 8)))) {
@@ -202,6 +210,7 @@ static void verify_signature(const uint8_t *proof, size_t len){
       err = generate_eid(j * ROTATION_PERIOD_SECONDS, eid);
       if (err) {
         LOG_ERR("EID generation failed (err %d)\n", err);
+        fail = 1;
         break;
       }
       memcpy(msg + msg_len, eid, EID_LEN);
@@ -213,18 +222,26 @@ static void verify_signature(const uint8_t *proof, size_t len){
     err = eid_set_key(epochs[current_epoch].eik); 
     if (err) { 
       LOG_ERR("Key reset failed (err %d)\n", err);
+      dult_bt_anos_turnoff_proof_output(false, NULL, 0);
       return; 
     }
   }
   
-  LOG_HEXDUMP_INF(msg, msg_len, "msg");
-  LOG_HEXDUMP_INF(vk, 32, "vk");
-  LOG_HEXDUMP_INF(signature, 64, "sig");
+  // LOG_HEXDUMP_INF(msg, msg_len, "msg");
+  // LOG_HEXDUMP_INF(vk, 32, "vk");
+  // LOG_HEXDUMP_INF(signature, 64, "sig");
+
+  if (fail == 1) {
+     IF_ENABLED(CONFIG_LOG, (log_panic();));
+     dult_bt_anos_turnoff_proof_output(false, NULL, 0);
+     return;
+  }
 
   err = crypto_ed25519_check(signature, vk, msg, msg_len);
   if (err != 0) {
     LOG_ERR("Signature verification failed");
     IF_ENABLED(CONFIG_LOG, (log_panic();));
+    dult_bt_anos_turnoff_proof_output(false, NULL, 0);
     return;
   } 
 
@@ -235,15 +252,12 @@ static void verify_signature(const uint8_t *proof, size_t len){
 }
 
 static void power_off(){
-  bt_le_adv_stop();
-  LOG_INF("Will turnoff now");
-  IF_ENABLED(CONFIG_LOG, (log_panic();));
-
-  #ifdef TEST_TURNOFF
-    k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
-    sys_reboot(SYS_REBOOT_COLD);
+  #ifndef TEST_TURNOFF
+    bt_le_adv_stop();
+    LOG_INF("Will turnoff now");
+    IF_ENABLED(CONFIG_LOG, (log_panic();));
+    sys_poweroff();
   #endif
-  sys_poweroff();
 }
 
 static const struct dult_bt_anos_sound_cb sound_cb = {
@@ -309,6 +323,9 @@ int main(void) {
   // bt_addr_le_to_str(&addr, mac_addr, sizeof(mac_addr));
   // LOG_INF("MAC address: %s", mac_addr);
   bt_addr_le_copy(&epochs[current_epoch].mac, &addr);
+  #ifdef TEST_TURNOFF
+    bt_addr_le_copy(&epochs[current_epoch].mac, &epoch_macs[current_epoch]);
+  #endif
 
   err = bt_le_adv_start(&adv_param, adv_data, ARRAY_SIZE(adv_data), NULL, 0);
   if (err) {
@@ -329,9 +346,9 @@ int main(void) {
       start_time = timing_counter_get();
     #endif
 
-    rotation_counter += 1;
+    rotation_counter = (rotation_counter + 1) % ROTATION_COUNTER_MAX;
     
-    if (rotation_counter % ROTATION_COUNTER_MAX == 0) {
+    if (rotation_counter == 0) {
       err = rotate_key(eik);
       if (err) {
         LOG_ERR("key rotation failed (err %d)\n", err);
@@ -348,6 +365,10 @@ int main(void) {
       sys_rand_get(&epochs[current_epoch].mask, sizeof(epochs[current_epoch].mask));
       bt_id_get(&addr, &count);
       bt_addr_le_copy(&epochs[current_epoch].mac, &addr);
+      
+      #ifdef TEST_TURNOFF
+        bt_addr_le_copy(&epochs[current_epoch].mac, &epoch_macs[current_epoch]);
+      #endif
 
       memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
     }

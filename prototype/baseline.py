@@ -19,8 +19,8 @@ async def ble_connect(device: bleak.BLEDevice):
             await client.start_notify(NON_OWNER_CHARACTERISTIC_UUID, notification_callback)
             await client.write_gatt_char(NON_OWNER_CHARACTERISTIC_UUID, SOUND_START, True)
             await asyncio.sleep(10)
-            # await client.write_gatt_char(NON_OWNER_CHARACTERISTIC_UUID, SOUND_START, True)
-            # await asyncio.sleep(30)
+            await client.write_gatt_char(NON_OWNER_CHARACTERISTIC_UUID, SOUND_START, True)
+            await asyncio.sleep(30)
             await client.write_gatt_char(NON_OWNER_CHARACTERISTIC_UUID, SOUND_STOP, True)
     except Exception as e:
         print(f'connect failed for {device.address}: {e}')

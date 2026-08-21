@@ -20,11 +20,11 @@
 LOG_MODULE_REGISTER(dult_bt_anos, CONFIG_APP_LOG_LEVEL);
 
 #ifdef TEST_SOUND
-	int64_t sound_req_start, sound_cb_time, sound_req_stop, total_cycles;
+	int64_t sound_req_start, sound_cb_time, sound_req_stop, total_ms;
 #endif
 
 #ifdef TEST_TURNOFF
-	int64_t turnoff_req_start, turnoff_cb_time, turnoff_req_stop, total_cycles;
+	int64_t turnoff_req_start, turnoff_cb_time, turnoff_req_stop, total_ms;
 #endif
 
 /* Accessory non-owner GATT service UUIDs defined by the DULT specification. */
@@ -217,16 +217,16 @@ static int handle_sound_start(struct bt_conn *conn,
 		 "DULT ANOS: sound start callback is not populated");
 
 	#ifdef TEST_SOUND
-		total_cycles = k_uptime_delta(sound_req_start);
-		printk("Sound start request @callback: %" PRId64 "\n", total_cycles);
+		total_ms = k_uptime_delta(&sound_req_start);
+		printk("Sound start request @callback: %" PRId64 "\n", total_ms);
 		sound_cb_time = k_uptime_get();
 	#endif
 
 	anos_sound_cb->sound_start();
 
 	#ifdef TEST_SOUND
-		total_cycles = tk_uptime_delta(sound_cb_time);
-		printk("Sound start request post callback: %" PRId64 "\n", total_cycles);
+		total_ms = k_uptime_delta(&sound_cb_time);
+		printk("Sound start request post callback: %" PRId64 "\n", total_ms);
 	#endif
 
 	return 0;
@@ -253,16 +253,16 @@ static int handle_sound_stop(struct bt_conn *conn,
 		 "DULT ANOS: sound stop callback is not populated");
 
 	#ifdef TEST_SOUND
-		total_cycles = k_uptime_delta(sound_req_start);
-		printk("Sound stop request @callback: %" PRId64 "\n", total_cycles);
+		total_ms = k_uptime_delta(&sound_req_start);
+		printk("Sound stop request @callback: %" PRId64 "\n", total_ms);
 		sound_cb_time = k_uptime_get();
 	#endif
 
 	anos_sound_cb->sound_stop();
 
 	#ifdef TEST_SOUND
-		total_cycles = k_uptime_delta(sound_cb_time);
-		printk("Sound stop request post callback: %" PRId64 "\n", total_cycles);
+		total_ms = k_uptime_delta(&sound_cb_time);
+		printk("Sound stop request post callback: %" PRId64 "\n", total_ms);
 		printk("------------------------------------------------\n");
 	#endif
 
@@ -294,16 +294,16 @@ static int handle_turnoff_proof(struct bt_conn *conn, const struct bt_gatt_attr 
 		 "DULT ANOS: turnoff proof verification callback is not populated");
 
 	#ifdef TEST_TURNOFF
-		total_cycles = tk_uptime_delta(turnoff_req_start);
-		printk("Turnoff request @callback: %" PRId64 "\n", total_cycles);
+		total_ms = k_uptime_delta(&turnoff_req_start);
+		printk("Turnoff request @callback: %" PRId64 "\n", total_ms);
 		turnoff_cb_time = k_uptime_get();
 	#endif
 	
 	anos_turnoff_cb->verify_signature(proof, proof_len);
 
 	#ifdef TEST_TURNOFF
-		total_cycles = tk_uptime_delta(turnoff_cb_time);
-		printk("Turnoff request post callback: %" PRId64 "\n", total_cycles);
+		total_ms = k_uptime_delta(&turnoff_cb_time);
+		printk("Turnoff request post callback: %" PRId64 "\n", total_ms);
 	#endif
 
 	return 0;

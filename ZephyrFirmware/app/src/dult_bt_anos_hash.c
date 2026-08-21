@@ -20,11 +20,12 @@
 LOG_MODULE_REGISTER(dult_bt_anos, CONFIG_APP_LOG_LEVEL);
 
 #ifdef TEST_SOUND
-	int64_t sound_req_start, sound_cb_time, sound_req_stop, total_cycles;
+	int64_t sound_req_start, sound_cb_time, sound_req_stop, total_ms;
 #endif
 
 #ifdef TEST_TURNOFF
-	int64_t turnoff_req_start, turnoff_cb_time, turnoff_req_stop, total_cycles;
+	int64_t turnoff_cb_k_time, turnoff_stop_k_time, total_k_time;
+	timing_t turnoff_cb_timing, turnoff_stop_timing, total_timing;
 #endif
 
 /* Accessory non-owner GATT service UUIDs defined by the DULT specification. */
@@ -72,7 +73,7 @@ enum anos_turnoff_state {
 };
 
 #define ANOS_CHRC_OPCODE_LEN	sizeof(uint16_t)
-#define TURNOFF_PROOF_LEN 39 // 6B of MAC, 12B of vector id, 20B of hash
+#define TURNOFF_PROOF_LEN 39 // 6B of MAC, 12B of vector id, 20B of hash, 1B of mask
 #define TURNOFF_RESP_LEN 44 // 12B of tagID + 32B of EIK
 #define ANOS_CHRC_OPERAND_LEN_MAX MAX(ANOS_CHRC_OPCODE_LEN + sizeof(uint16_t), TURNOFF_RESP_LEN)
 #define ANOS_CHRC_DATA_LEN_MAX	(ANOS_CHRC_OPCODE_LEN + ANOS_CHRC_OPERAND_LEN_MAX)
@@ -217,16 +218,16 @@ static int handle_sound_start(struct bt_conn *conn,
 		 "DULT ANOS: sound start callback is not populated");
 
 	#ifdef TEST_SOUND
-		total_cycles = k_uptime_delta(sound_req_start);
-		printk("Sound start request @callback: %" PRId64 "\n", total_cycles);
-		sound_cb_time = k_uptime_get();
+		total_ms = k_uptime_ticks() - sound_req_start;
+		printk("Sound start request @callback: %" PRId64 "\n", total_ms);
+		sound_cb_time = k_uptime_ticks();
 	#endif
 
 	anos_sound_cb->sound_start();
 
 	#ifdef TEST_SOUND
-		total_cycles = tk_uptime_delta(sound_cb_time);
-		printk("Sound start request post callback: %" PRId64 "\n", total_cycles);
+		total_ms = k_uptime_ticks() - sound_cb_time;
+		printk("Sound start request post callback: %" PRId64 "\n", total_ms);
 	#endif
 
 	return 0;
@@ -253,17 +254,18 @@ static int handle_sound_stop(struct bt_conn *conn,
 		 "DULT ANOS: sound stop callback is not populated");
 
 	#ifdef TEST_SOUND
-		total_cycles = k_uptime_delta(sound_req_start);
-		printk("Sound stop request @callback: %" PRId64 "\n", total_cycles);
-		sound_cb_time = k_uptime_get();
+		total_ms = k_uptime_ticks();
+		sound_total_k_time = k_ticks_to_us_near64(turnoff_stop_k_time - turnoff_cb_k_time);
+		printk("Sound stop request @callback: %" PRId64 "\n", total_ms);
+		sound_cb_time = k_uptime_ticks();
 	#endif
 
 	anos_sound_cb->sound_stop();
 
 	#ifdef TEST_SOUND
-		total_cycles = k_uptime_delta(sound_cb_time);
-		printk("Sound stop request post callback: %" PRId64 "\n", total_cycles);
-		printk("------------------------------------------------\n");
+		sound_stop_k_time = k_uptime_ticks();
+		sound_total_k_time = k_ticks_to_us_near64(turnoff_stop_k_time - turnoff_cb_k_time);
+		printk("sound_stop,%" PRId64 "\n", sound_total_k_time);
 	#endif
 
 	return 0;
@@ -294,16 +296,22 @@ static int handle_turnoff_proof(struct bt_conn *conn, const struct bt_gatt_attr 
 		 "DULT ANOS: turnoff proof verification callback is not populated");
 
 	#ifdef TEST_TURNOFF
-		total_cycles = tk_uptime_delta(turnoff_req_start);
-		printk("Turnoff request @callback: %" PRId64 "\n", total_cycles);
-		turnoff_cb_time = k_uptime_get();
+		turnoff_cb_k_time = k_uptime_ticks();
+		// turnoff_cb_timing = timing_counter_get();
+		// printk("Turnoff request @callback: %" PRId64 "\n", total_ms);
 	#endif
 	
 	anos_turnoff_cb->verify_hash(proof, proof_len);
 
 	#ifdef TEST_TURNOFF
-		total_cycles = tk_uptime_delta(turnoff_cb_time);
-		printk("Turnoff request post callback: %" PRId64 "\n", total_cycles);
+		turnoff_stop_k_time = k_uptime_ticks();
+		// turnoff_stop_timing = timing_counter_get();
+		// turnoff_stop_k_time = k_uptime_ticks();
+		total_k_time = k_ticks_to_us_near64(turnoff_stop_k_time - turnoff_cb_k_time);
+		// total_timing = timing_cycles_to_ns(timing_cycles_get(&turnoff_cb_timing, &turnoff_stop_timing)) / 1000;
+		// total_k_time = k_ticks_to_us_near64(turnoff_stop_k_time - turnoff_cb_k_time);
+		// printk("%" PRId64 ",%" PRIu64 "\n", total_k_time, total_timing);
+		printk("%" PRId64 "\n", total_k_time);
 	#endif
 
 	return 0;
@@ -363,12 +371,12 @@ static ssize_t write_accessory_non_owner(struct bt_conn *conn,
 					 uint8_t flags)
 {
 	#ifdef TEST_SOUND
-		sound_req_start = k_uptime_get();;
+		sound_req_start = k_uptime_ticks();
 	#endif
 
-	#ifdef TEST_TURNOFF
-		turnoff_req_start = k_uptime_get();
-	#endif
+	// #ifdef TEST_TURNOFF
+	// 	turnoff_req_start = k_uptime_ticks();
+	// #endif
 
 	int err = 0;
 	ssize_t res = len;

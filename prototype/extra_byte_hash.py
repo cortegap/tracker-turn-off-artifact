@@ -46,8 +46,8 @@ async def ble_connect_play_sound(device: bleak.BLEDevice):
             await client.start_notify(NON_OWNER_CHARACTERISTIC_UUID, notification_callback)
             await client.write_gatt_char(NON_OWNER_CHARACTERISTIC_UUID, SOUND_START, True)
             await asyncio.sleep(10)
-            # await client.write_gatt_char(NON_OWNER_CHARACTERISTIC_UUID, SOUND_START, True)
-            # await asyncio.sleep(30)
+            await client.write_gatt_char(NON_OWNER_CHARACTERISTIC_UUID, SOUND_START, True)
+            await asyncio.sleep(30)
             await client.write_gatt_char(NON_OWNER_CHARACTERISTIC_UUID, SOUND_STOP, True)
     except Exception as e:
         print(f'connect failed for {device.address}: {e}')
@@ -88,22 +88,22 @@ def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.Advert
     unknown_devices[device.address].add((idx, k))
     if len(unknown_devices[device.address]) < THRESH:
         return
-    # v = input(f"An unknown device {device.address} has been detected near you\n\
-    #           If you would like to make it ring, type 1\n\
-    #           If you would like to turn it off, type 2\n\
-    #           If you recognize the device, type any other value:  ")
-    # if v == "1":
-        # connected_set.add(device.address)
-        # asyncio.create_task(ble_connect_play_sound(device))
-    # elif v == "2":
-    connected_set.add(device.address)
-    proof = prepare_proof(device.address)
-    asyncio.create_task(ble_connect_turn_off(device, proof))
-    # else:
-    #     unknown_devices[device.address] = set()
-    #     mac_to_idx_vector[device.address] = ['0'] * 96
-    #     first_idx[device.address] = None
-    #     return 
+    v = input(f"An unknown device {device.address} has been detected near you\n\
+              If you would like to make it ring, type 1\n\
+              If you would like to turn it off, type 2\n\
+              If you recognize the device, type any other value:  ")
+    if v == "1":
+        connected_set.add(device.address)
+        asyncio.create_task(ble_connect_play_sound(device))
+    elif v == "2":
+        connected_set.add(device.address)
+        proof = prepare_proof(device.address)
+        asyncio.create_task(ble_connect_turn_off(device, proof))
+    else:
+        unknown_devices[device.address] = set()
+        mac_to_idx_vector[device.address] = ['0'] * 96
+        first_idx[device.address] = None
+        return 
 
 async def main():
     async with bleak.BleakScanner(detection_callback):

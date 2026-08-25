@@ -2,7 +2,6 @@
 #include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
-#include <zephyr/sys/poweroff.h>
 #include <zephyr/types.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/logging/log_ctrl.h>
@@ -11,9 +10,6 @@
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/addr.h>
-
-#include <zephyr/sys/reboot.h>
-
 
 #include "dult_bt_anos_sig.h"
 #include "monocypher-ed25519.h"
@@ -40,6 +36,7 @@ LOG_MODULE_REGISTER(main, CONFIG_APP_LOG_LEVEL);
 const char *eik_string = "ca2f70c8fbbe8dbe68388dfeb36c953110d25203b83f1c8cdc259780cd1ca803";
 const char *server_vk = "4e6e5bd884721777d9f06e20af6db02a8ab5cddaf83afc0e5ff9ac7e83f26f38";
 const char *tag_id = "S3R1AL_NUMBR";
+static bool disabled = false;
 
 /* --- MAC rotation modification --- */
 #define ROTATION_COUNTER_MAX 96
@@ -53,21 +50,22 @@ const char *tag_id = "S3R1AL_NUMBR";
 #define TAG_ID_LEN 12
 #define EIK_LEN 32
 #define EID_LEN 20
-#define TURNOFF_RESP_LEN (TAG_ID_LEN + EIK_LEN)
+#define TURNOFF_RESP_LEN (TAG_ID_LEN + EIK_LEN + EIK_LEN)
 
-struct eik_epoch {
+struct oftt_epoch {
   bt_addr_le_t mac;
   uint8_t mask;
-  uint8_t eik[EIK_LEN];
+  uint8_t k_epoch[EIK_LEN];
   uint8_t eid[ROTATION_COUNTER_MAX][EID_LEN];
 };
 
-static struct eik_epoch epochs[2];
+static struct oftt_epoch epochs[2];
 static int current_epoch = 0;
 static uint8_t vk[32];
 
 static uint8_t rotation_counter = 0;
 static bool finder_connected;
+static uint32_t epoch_ctr = 0;
 
 void hex_string_to_bytes(const char *hex, uint8_t *bytes, size_t len) {
   for (size_t i = 0; i < len; i++) {
@@ -112,17 +110,6 @@ static void rotate_ad(uint8_t counter) {
   // char eid_hex[41];
   // bin2hex(fmdn_service_data.eid, 20, eid_hex, sizeof(eid_hex));
   // LOG_INF("timestamp: %u, key: %s", timestamp, eid_hex);
-}
-
-static int rotate_key(uint8_t *eik) {
-  int err;
-  static const uint8_t aes_in[32] = { [31] = 1 };
-  err = aes_encrypt32(aes_in, eik);
-  if (err) {
-      return err;
-  }
-
-  return 0;
 }
 
 static void gen_all_eids(void) {
@@ -194,7 +181,6 @@ static void verify_signature(const uint8_t *proof, size_t len){
   } 
   else {
     LOG_ERR("Wrong mac\n");
-    IF_ENABLED(CONFIG_LOG, (log_panic();));
     dult_bt_anos_turnoff_proof_output(false, NULL, 0);
     return;
   }
@@ -218,23 +204,23 @@ static void verify_signature(const uint8_t *proof, size_t len){
   int err = crypto_ed25519_check(signature, vk, msg, msg_len);
   if (err != 0) {
     LOG_ERR("Signature verification failed");
-    IF_ENABLED(CONFIG_LOG, (log_panic();));
     dult_bt_anos_turnoff_proof_output(false, NULL, 0);
     return;
   } 
 
   uint8_t secret[TURNOFF_RESP_LEN];
   memcpy(secret, tag_id, TAG_ID_LEN);
-  memcpy(secret + TAG_ID_LEN, epochs[epoch_id].eik, EIK_LEN);
+  memcpy(secret + TAG_ID_LEN, epochs[epoch_id].k_epoch, EIK_LEN);
+  memcpy(secret + TAG_ID_LEN + EIK_LEN, epochs[1 - epoch_id].k_epoch, EIK_LEN);
   dult_bt_anos_turnoff_proof_output(true, secret, TURNOFF_RESP_LEN);
 }
 
-static void power_off(){
+static void turnoff(){
   #ifndef TEST_TURNOFF
-    bt_le_adv_stop();
-    LOG_INF("Will turnoff now");
-    IF_ENABLED(CONFIG_LOG, (log_panic();));
-    sys_poweroff();
+    fmdn_service_data.frame_type = 0x42;
+    memset(fmdn_service_data.eid, 0, EID_LEN);
+    disabled = true;
+    LOG_INF("Turnoff succeeded");
   #endif
 }
 
@@ -245,7 +231,7 @@ static const struct dult_bt_anos_sound_cb sound_cb = {
 
 static const struct dult_bt_anos_turnoff_cb turnoff_cb = {
     .verify_signature = verify_signature,
-	  .power_off = power_off,
+	  .turnoff = turnoff,
 };
 
 int anos_init(void)
@@ -258,24 +244,29 @@ int anos_init(void)
 int main(void) {
 
   #ifdef TEST_MAIN_LOOP
-    timing_t start_time, end_time;
-    uint64_t total_cycles;
-    timing_init();
-    timing_start();
-    start_time = timing_counter_get();
+    uint64_t start_time, end_time, total_cycles;
+    start_time = k_uptime_ticks();
   #endif
 
   int err;
   uint8_t eik[32];
+  uint8_t epoch_key[32];
 
   hex_string_to_bytes(eik_string, eik, 32);
   hex_string_to_bytes(server_vk, vk, 32);
-  memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
-  err = eid_set_key(eik);
+
+  err = set_eik(eik);
+  if (err) { 
+    LOG_ERR("EIK import failed (err %d)", err); 
+    return 0; 
+  }
+
+  err = rotate_epoch_key(epoch_ctr, epoch_key);
   if (err) {
-    LOG_ERR("PSA key import failed (err %d)\n", err);
+    LOG_ERR("epoch key rotation failed (err %d)\n", err);
     return 0;
   }
+  memcpy(epochs[current_epoch].k_epoch, epoch_key, EIK_LEN);
 
   gen_all_eids();
   sys_rand_get(&epochs[current_epoch].mask, sizeof(epochs[current_epoch].mask));
@@ -313,30 +304,25 @@ int main(void) {
   }
 
   #ifdef TEST_MAIN_LOOP
-    end_time = timing_counter_get();
-    total_cycles = timing_cycles_get(&start_time, &end_time);
-    printk("Setup cycles: %" PRIu64 "\n", total_cycles);
+    end_time = k_uptime_ticks();
+    total_cycles = k_ticks_to_us_near64(start_time - end_time);
+    printk("Setup cycles: %" PRId64 "\n", total_cycles);
   #endif
   
   while(1) {
     k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
 
     #ifdef TEST_MAIN_LOOP
-      start_time = timing_counter_get();
+      start_time = k_uptime_ticks();
     #endif
 
     rotation_counter = (rotation_counter + 1) % ROTATION_COUNTER_MAX;
     
     if (rotation_counter == 0) {
-      err = rotate_key(eik);
+      epoch_ctr = epoch_ctr + 1;
+      err = rotate_epoch_key(epoch_ctr, epoch_key);
       if (err) {
         LOG_ERR("key rotation failed (err %d)\n", err);
-        return 0;
-      }
-
-      err = eid_set_key(eik);
-      if (err) {
-        LOG_ERR("PSA key import failed (err %d)\n", err);
         return 0;
       }
 
@@ -349,11 +335,13 @@ int main(void) {
         bt_addr_le_copy(&epochs[current_epoch].mac, &epoch_macs[current_epoch]);
       #endif
 
-      memcpy(epochs[current_epoch].eik, eik, EIK_LEN);
+      memcpy(epochs[current_epoch].k_epoch, epoch_key, EIK_LEN);
       gen_all_eids();
     }
 
-    rotate_ad(rotation_counter);
+    if (!disabled) {
+      rotate_ad(rotation_counter);
+    }
     if (finder_connected) {
       continue; 
     } 
@@ -363,13 +351,9 @@ int main(void) {
     }
 
     #ifdef TEST_MAIN_LOOP
-      end_time = timing_counter_get();
-      total_cycles = timing_cycles_get(&start_time, &end_time);
-      printk("Loop run %u: %" PRIu64 "\n", rotation_counter, total_cycles);
-      if (rotation_counter % ROTATION_COUNTER_MAX == 0) {
-        k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
-        sys_reboot(SYS_REBOOT_COLD);
-      }
+      end_time = k_uptime_ticks();
+      total_cycles = k_ticks_to_us_near64(start_time - end_time);
+      printk("Loop run %u: %" PRId64 "\n", rotation_counter, total_cycles);
     #endif
   }
 }

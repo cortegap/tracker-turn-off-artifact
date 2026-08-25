@@ -20,11 +20,11 @@
 LOG_MODULE_REGISTER(dult_bt_anos, CONFIG_APP_LOG_LEVEL);
 
 #ifdef TEST_SOUND
-	int64_t sound_req_start, sound_cb_time, sound_req_stop, total_ms;
+	int64_t sound_cb_k_time, sound_start_k_time, sound_stop_k_time, total_k_time;
 #endif
 
 #ifdef TEST_TURNOFF
-	int64_t turnoff_req_start, turnoff_cb_time, turnoff_req_stop, total_ms;
+	int64_t turnoff_cb_k_time, turnoff_start_k_time, turnoff_stop_k_time, total_k_time;
 #endif
 
 /* Accessory non-owner GATT service UUIDs defined by the DULT specification. */
@@ -217,16 +217,16 @@ static int handle_sound_start(struct bt_conn *conn,
 		 "DULT ANOS: sound start callback is not populated");
 
 	#ifdef TEST_SOUND
-		total_ms = k_uptime_delta(&sound_req_start);
-		printk("Sound start request @callback: %" PRId64 "\n", total_ms);
-		sound_cb_time = k_uptime_get();
+		sound_cb_k_time = k_uptime_ticks();
 	#endif
 
 	anos_sound_cb->sound_start();
 
 	#ifdef TEST_SOUND
-		total_ms = k_uptime_delta(&sound_cb_time);
-		printk("Sound start request post callback: %" PRId64 "\n", total_ms);
+		sound_stop_k_time = k_uptime_ticks();
+		total_k_time = k_ticks_to_us_near64(sound_stop_k_time - sound_cb_k_time);
+		// total_k_time = k_ticks_to_us_near64(sound_cb_k_time - sound_start_k_time);
+		printk("%" PRId64 "\n", total_k_time);
 	#endif
 
 	return 0;
@@ -253,17 +253,16 @@ static int handle_sound_stop(struct bt_conn *conn,
 		 "DULT ANOS: sound stop callback is not populated");
 
 	#ifdef TEST_SOUND
-		total_ms = k_uptime_delta(&sound_req_start);
-		printk("Sound stop request @callback: %" PRId64 "\n", total_ms);
-		sound_cb_time = k_uptime_get();
+		sound_cb_k_time = k_uptime_ticks();
 	#endif
 
 	anos_sound_cb->sound_stop();
 
 	#ifdef TEST_SOUND
-		total_ms = k_uptime_delta(&sound_cb_time);
-		printk("Sound stop request post callback: %" PRId64 "\n", total_ms);
-		printk("------------------------------------------------\n");
+		sound_stop_k_time = k_uptime_ticks();
+		total_k_time = k_ticks_to_us_near64(sound_stop_k_time - sound_cb_k_time);
+		// total_k_time = k_ticks_to_us_near64(sound_cb_k_time - sound_start_k_time);
+		printk("%" PRId64 "\n", total_k_time);
 	#endif
 
 	return 0;
@@ -294,16 +293,16 @@ static int handle_turnoff_proof(struct bt_conn *conn, const struct bt_gatt_attr 
 		 "DULT ANOS: turnoff proof verification callback is not populated");
 
 	#ifdef TEST_TURNOFF
-		total_ms = k_uptime_delta(&turnoff_req_start);
-		printk("Turnoff request @callback: %" PRId64 "\n", total_ms);
-		turnoff_cb_time = k_uptime_get();
+		turnoff_cb_k_time = k_uptime_ticks();
 	#endif
 	
 	anos_turnoff_cb->verify_signature(proof, proof_len);
 
 	#ifdef TEST_TURNOFF
-		total_ms = k_uptime_delta(&turnoff_cb_time);
-		printk("Turnoff request post callback: %" PRId64 "\n", total_ms);
+		turnoff_stop_k_time = k_uptime_ticks();
+		total_k_time = k_ticks_to_us_near64(turnoff_stop_k_time - turnoff_cb_k_time);
+		// total_k_time = k_ticks_to_us_near64(turnoff_cb_k_time - turnoff_start_k_time);
+		printk("%" PRId64 "\n", total_k_time);
 	#endif
 
 	return 0;
@@ -362,13 +361,13 @@ static ssize_t write_accessory_non_owner(struct bt_conn *conn,
 					 uint16_t offset,
 					 uint8_t flags)
 {
-	#ifdef TEST_SOUND
-		sound_req_start = k_uptime_get();
-	#endif
+	// #ifdef TEST_SOUND
+	// 	sound_start_k_time = k_uptime_ticks();
+	// #endif
 
-	#ifdef TEST_TURNOFF
-		turnoff_req_start = k_uptime_get();
-	#endif
+	// #ifdef TEST_TURNOFF
+	// 	turnoff_start_k_time = k_uptime_ticks();
+	// #endif
 
 	int err = 0;
 	ssize_t res = len;
@@ -540,8 +539,8 @@ void dult_bt_anos_sound_state_change_notify(bool active)
 
 static void turnoff_done(struct bt_conn *conn, struct bt_gatt_indicate_params *params, uint8_t err)
 {
-    if (anos_turnoff_cb->power_off)
-        anos_turnoff_cb->power_off();
+    if (anos_turnoff_cb->turnoff)
+        anos_turnoff_cb->turnoff();
 }
 
 static void turnoff_proof_indicate(struct bt_conn *conn, const struct bt_gatt_attr *attr, const uint8_t *secret, size_t len) {
@@ -587,7 +586,7 @@ void dult_bt_anos_turnoff_cb_register(const struct dult_bt_anos_turnoff_cb *cb)
 {
 	__ASSERT(!anos_turnoff_cb,
 		 "DULT ANOS: turnoff callback already registered");
-	__ASSERT(cb && cb->verify_signature && cb->power_off,
+	__ASSERT(cb && cb->verify_signature && cb->turnoff,
 		 "DULT ANOS: input callback structure with invalid parameters");
 
 	anos_turnoff_cb = cb;

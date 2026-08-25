@@ -1,7 +1,7 @@
 import asyncio
 import bleak 
 from collections import defaultdict
-from global_variables import THRESH, GOOGLE_UUID, DULT_SERVICE, NON_OWNER_CHARACTERISTIC_UUID, SOUND_START, SOUND_STOP, TURNOFF_PROOF, SERVER_SK, HARDCODED_MAC
+from global_variables import THRESH, GOOGLE_UUID, DULT_SERVICE, NON_OWNER_CHARACTERISTIC_UUID, SOUND_START, SOUND_STOP, TURNOFF_PROOF, SERVER_SK, HARDCODED_MAC, LOST_MODE, DISABLED_MODE
 
 connected_set = set()
 unknown_devices = defaultdict(set)
@@ -81,28 +81,39 @@ def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.Advert
         return
     if device.address in connected_set:
         return
-    if len(advertisement_data.service_data[GOOGLE_UUID]) != 23 or advertisement_data.service_data[GOOGLE_UUID][0] != 0x41:
-        return
+    if len(advertisement_data.service_data[GOOGLE_UUID]) != 23 \
+            or (advertisement_data.service_data[GOOGLE_UUID][0] != LOST_MODE\
+            and advertisement_data.service_data[GOOGLE_UUID][0] != DISABLED_MODE):
+            return
+    tag_state = advertisement_data.service_data[GOOGLE_UUID][0]
     idx, k = process_ad(device.address, advertisement_data.service_data[GOOGLE_UUID].hex())
     unknown_devices[device.address].add((idx, k))
-    if len(unknown_devices[device.address]) < THRESH:
+    if len(unknown_devices[device.address]) < THRESH and tag_state != DISABLED_MODE:
         return
-    v = input(f"An unknown device {device.address} has been detected near you\n\
-              If you would like to make it ring, type 1\n\
-              If you would like to turn it off, type 2\n\
-              If you recognize the device, type any other value:  ")
-    if v == "1":
-        connected_set.add(device.address)
-        asyncio.create_task(ble_connect_play_sound(device))
-    elif v == "2":
-        connected_set.add(device.address)
-        proof = prepare_proof(device.address)
-        asyncio.create_task(ble_connect_turn_off(device, proof))
+    elif len(unknown_devices[device.address]) >= THRESH:
+        v = input(f"An unknown device {device.address} has been detected near you\n\
+                If you would like to make it ring, type 1\n\
+                If you would like to turn it off, type 2\n\
+                If you recognize the device, type any other value:  ")
+        if v == "1":
+            connected_set.add(device.address)
+            asyncio.create_task(ble_connect_play_sound(device))
+        elif v == "2":
+            connected_set.add(device.address)
+            proof = prepare_proof(device.address)
+            asyncio.create_task(ble_connect_turn_off(device, proof))
+        else:
+            unknown_devices[device.address] = set()
+            mac_to_idx_vector[device.address] = ['0'] * 96
+            first_idx[device.address] = None
+            return 
     else:
-        unknown_devices[device.address] = set()
-        mac_to_idx_vector[device.address] = ['0'] * 96
-        first_idx[device.address] = None
-        return 
+        v = input(f"An unknown disabled device {device.address} has been detected near you\n\
+                If you would like to make it ring, type 1\n\
+                Else type any other value:  ")
+        if v == "1":
+            connected_set.add(device.address)
+            asyncio.create_task(ble_connect_play_sound(device))
 
 async def main():
     async with bleak.BleakScanner(detection_callback):

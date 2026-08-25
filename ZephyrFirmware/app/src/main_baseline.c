@@ -12,10 +12,9 @@
 #include <zephyr/bluetooth/conn.h>
 
 #include <zephyr/timing/timing.h>
-#include <zephyr/sys/reboot.h>
+#include <zephyr/kernel.h>
 
 #include "dult_bt_anos.h"
-// #include "aes.h"
 #include "eid.h"
 
 // #define ROTATION_PERIOD_SECONDS 1024 
@@ -120,17 +119,10 @@ BT_CONN_CB_DEFINE(conn_callbacks) = {
 int main(void) {
 
   #ifdef TEST_MAIN_LOOP
-    timing_t start_time, end_time;
-    uint64_t total_cycles;
-    timing_init();
-    timing_start();
-    start_time = timing_counter_get();
+    uint64_t start_time, end_time, total_cycles;
+    start_time = k_uptime_ticks();
   #endif
 
-  #ifdef TEST_SOUND
-    timing_init();
-    timing_start();
-  #endif
 
   int err;
   uint8_t eik[32];
@@ -172,16 +164,16 @@ int main(void) {
   }
 
   #ifdef TEST_MAIN_LOOP
-    end_time = timing_counter_get();
-    total_cycles = timing_cycles_get(&start_time, &end_time);
-    printk("Setup cycles: %" PRIu64 "\n", total_cycles);
+    end_time = k_uptime_ticks();
+    total_cycles = k_ticks_to_us_near64(start_time - end_time);
+    printk("Setup cycles: %" PRId64 "\n", total_cycles);
   #endif
   
   while(1) {
     k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
 
     #ifdef TEST_MAIN_LOOP
-      start_time = timing_counter_get();
+      start_time = k_uptime_ticks();
     #endif
 
     rotation_counter += 1;
@@ -196,13 +188,9 @@ int main(void) {
     }
 
     #ifdef TEST_MAIN_LOOP
-      end_time = timing_counter_get();
-      total_cycles = timing_cycles_get(&start_time, &end_time);
-      printk("Loop run %u: %" PRIu64 "\n", rotation_counter, total_cycles);
-      if (rotation_counter % ROTATION_COUNTER_MAX == 0) {
-        k_sleep(K_SECONDS(ROTATION_PERIOD_SECONDS));
-        sys_reboot(SYS_REBOOT_COLD);
-      }
+      end_time = k_uptime_ticks();
+      total_cycles = k_ticks_to_us_near64(start_time - end_time);
+      printk("Loop run %u: %" PRId64 "\n", rotation_counter, total_cycles);
     #endif
 
   }

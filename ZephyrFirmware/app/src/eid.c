@@ -16,17 +16,10 @@
 #define CURVE_LEN  21
 #define BN_HEX (BN_ARRAY_SIZE * WORD_SIZE * 2)
 
-static psa_key_id_t eid_key = PSA_KEY_ID_NULL;
+static psa_key_id_t epoch_key = PSA_KEY_ID_NULL;
+static psa_key_id_t root_key = PSA_KEY_ID_NULL;
 static const char SECP160R1_N[] = "0100000000000000000001F4C8F927AED3CA752257";
 
-int aes_encrypt32(const uint8_t* aes_in, uint8_t* aes_out) {
-    size_t olen;
-    if (psa_cipher_encrypt(eid_key, PSA_ALG_ECB_NO_PADDING, aes_in, 32, aes_out, 32, &olen)!= 0) {
-        return -1;
-    }
-
-    return 0;
-}
 
 /* Algorithm adapted from: https://github.com/leonboe1/GoogleFindMyTools/blob/main/FMDNCrypto/eid_generator.py */
 static int calculate_r(uint32_t timestamp, uint8_t r_out[CURVE_LEN]) {
@@ -48,8 +41,9 @@ static int calculate_r(uint32_t timestamp, uint8_t r_out[CURVE_LEN]) {
     memset(&data[16], 0x00, 11);
     data[27] = K;
     memcpy(&data[28], ts_bytes, 4);
+    size_t olen;
 
-	if (aes_encrypt32(data, r_prime)!= 0) {
+	if (psa_cipher_encrypt(epoch_key, PSA_ALG_ECB_NO_PADDING, data, 32, r_prime, 32, &olen)!= 0) {
         return -1;
     }
 
@@ -86,26 +80,56 @@ int generate_eid(uint32_t timestamp, uint8_t eid[20]) {
     return 0;
 }
 
-
-int eid_set_key(const uint8_t eik[32]) {
+static int set_key(const uint8_t key[32], psa_key_id_t* new_key) {
     int err;
 
     psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
-	psa_key_id_t new_key = PSA_KEY_ID_NULL;
 
     psa_set_key_type(&attr, PSA_KEY_TYPE_AES);
     psa_set_key_bits(&attr, 256);
     psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_ENCRYPT);
     psa_set_key_algorithm(&attr, PSA_ALG_ECB_NO_PADDING);
 
-    err = psa_import_key(&attr, eik, 32, &new_key);
+    err = psa_import_key(&attr, key, 32, new_key);
     psa_reset_key_attributes(&attr);
+    if (err != 0) {
+        return err;
+    }
+    return 0;
+}
+
+
+int set_eik(const uint8_t eik[32]) {
+    psa_key_id_t new_key = PSA_KEY_ID_NULL;
+    int err = set_key(eik, &new_key);
+    if (err != 0) {
+        return err;
+    }
+    root_key = new_key;
+	return 0;
+}
+
+int rotate_epoch_key(uint32_t counter, uint8_t* k_epoch) {
+    size_t olen;
+    uint8_t aes_in[32] = {0};
+
+    sys_put_be32(counter, &aes_in[0]);
+    aes_in[15] = 0;
+    sys_put_be32(counter, &aes_in[16]);
+    aes_in[31] = 1;
+
+    if (psa_cipher_encrypt(root_key, PSA_ALG_ECB_NO_PADDING, aes_in, 32, k_epoch, 32, &olen)!= 0) {
+        return -1;
+    }
+
+    psa_key_id_t new_key = PSA_KEY_ID_NULL;
+    int err = set_key(k_epoch, &new_key);
 
     if (err != 0) {
         return err;
     }
 
-    psa_destroy_key(eid_key);
-	eid_key = new_key;
+    psa_destroy_key(epoch_key);
+	epoch_key = new_key;
 	return 0;
 }

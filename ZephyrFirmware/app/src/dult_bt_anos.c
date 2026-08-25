@@ -19,7 +19,7 @@
 LOG_MODULE_REGISTER(dult_bt_anos, CONFIG_APP_LOG_LEVEL);
 
 #ifdef TEST_SOUND
-	int64_t sound_req_start, sound_cb_time, sound_req_stop, total_ms;
+	int64_t sound_cb_k_time, sound_start_k_time, sound_stop_k_time, total_k_time;
 #endif
 
 /* Accessory non-owner GATT service UUIDs defined by the DULT specification. */
@@ -196,16 +196,16 @@ static int handle_sound_start(struct bt_conn *conn,
 		 "DULT ANOS: sound start callback is not populated");
 
 	#ifdef TEST_SOUND
-		total_ms = k_uptime_delta(&sound_req_start);
-		printk("Sound start request @callback: %" PRId64 "\n", total_ms);
-		sound_cb_time = k_uptime_get();
+		sound_cb_k_time = k_uptime_ticks();
 	#endif
 
 	anos_sound_cb->sound_start();
 
 	#ifdef TEST_SOUND
-		total_ms = k_uptime_delta(&sound_cb_time);
-		printk("Sound start request post callback: %" PRId64 "\n", total_ms);
+		sound_stop_k_time = k_uptime_ticks();
+		total_k_time = k_ticks_to_us_near64(sound_stop_k_time - sound_cb_k_time);
+		// total_k_time = k_ticks_to_us_near64(sound_cb_k_time - sound_start_k_time);
+		printk("%" PRId64 "\n", total_k_time);
 	#endif
 
 	return 0;
@@ -232,17 +232,16 @@ static int handle_sound_stop(struct bt_conn *conn,
 		 "DULT ANOS: sound stop callback is not populated");
 
 	#ifdef TEST_SOUND
-		total_ms = k_uptime_delta(&sound_req_start);
-		printk("Sound stop request @callback: %" PRId64 "\n", total_ms);
-		sound_cb_time = k_uptime_get();
+		sound_cb_k_time = k_uptime_ticks();
 	#endif
 
 	anos_sound_cb->sound_stop();
 
 	#ifdef TEST_SOUND
-		total_ms = k_uptime_delta(&sound_cb_time);
-		printk("Sound stop request post callback: %" PRId64 "\n", total_ms);
-		printk("------------------------------------------------\n");
+		sound_stop_k_time = k_uptime_ticks();
+		total_k_time = k_ticks_to_us_near64(sound_stop_k_time - sound_cb_k_time);
+		// total_k_time = k_ticks_to_us_near64(sound_cb_k_time - sound_start_k_time);
+		printk("%" PRId64 "\n", total_k_time);
 	#endif
 
 	return 0;
@@ -302,7 +301,7 @@ static ssize_t write_accessory_non_owner(struct bt_conn *conn,
 					 uint8_t flags)
 {
 	#ifdef TEST_SOUND
-		sound_req_start = k_uptime_get();
+		sound_req_start = k_uptime_ticks();
 	#endif
 	int err = 0;
 	ssize_t res = len;

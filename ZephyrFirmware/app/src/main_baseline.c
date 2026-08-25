@@ -128,7 +128,7 @@ int main(void) {
   uint8_t eik[32];
 
   hex_string_to_bytes(eik_string, eik, 32);
-  err = eid_set_key(eik);
+  err = set_fixed_epoch_key(eik);
   if (err) {
     LOG_ERR("PSA key import failed (err %d)\n", err);
     return 0;

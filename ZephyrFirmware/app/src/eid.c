@@ -108,6 +108,16 @@ int set_eik(const uint8_t eik[32]) {
 	return 0;
 }
 
+int set_fixed_epoch_key(const uint8_t eik[32]) {
+    psa_key_id_t new_key = PSA_KEY_ID_NULL;
+    int err = set_key(eik, &new_key);
+    if (err != 0) {
+        return err;
+    }
+    epoch_key = new_key;
+	return 0;
+}
+
 int rotate_epoch_key(uint32_t counter, uint8_t* k_epoch) {
     size_t olen;
     uint8_t aes_in[32] = {0};

@@ -11,6 +11,8 @@
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/addr.h>
 
+#include <psa/crypto.h>
+
 #include "dult_bt_anos_sig.h"
 #include "monocypher-ed25519.h"
 #include "eid.h"
@@ -187,8 +189,8 @@ static void verify_signature(const uint8_t *proof, size_t len){
     return;
   }
 
-  static uint8_t msg[THETA * EID_LEN];
-  size_t msg_len = 0;
+  psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
+  psa_hash_setup(&op, PSA_ALG_SHA_256);
   uint8_t shift = (*start_idx - epochs[epoch_id].mask + 256) % 256;
   int fail = 0;
 
@@ -198,11 +200,11 @@ static void verify_signature(const uint8_t *proof, size_t len){
       err = generate_eid(j * ROTATION_PERIOD_SECONDS, eid);
       if (err) {
         LOG_ERR("EID generation failed (err %d)\n", err);
+        psa_hash_abort(&op);
         fail = 1;
         break;
       }
-      memcpy(msg + msg_len, eid, EID_LEN);
-      msg_len += EID_LEN;
+      psa_hash_update(&op, eid, EID_LEN);
     }
   }
 
@@ -224,7 +226,11 @@ static void verify_signature(const uint8_t *proof, size_t len){
      return;
   }
 
-  err = crypto_ed25519_check(signature, vk, msg, msg_len);
+  uint8_t sha_out[32];
+  size_t hash_length;
+  psa_hash_finish(&op, sha_out, sizeof(sha_out), &hash_length);
+
+  err = crypto_ed25519_check(signature, vk, sha_out, 32);
   if (err != 0) {
     LOG_ERR("Signature verification failed");
     dult_bt_anos_turnoff_proof_output(false, NULL, 0);

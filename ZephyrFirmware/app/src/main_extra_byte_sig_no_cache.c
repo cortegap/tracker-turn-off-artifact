@@ -328,7 +328,7 @@ int main(void) {
 
   #ifdef TEST_MAIN_LOOP
     end_time = k_uptime_ticks();
-    total_cycles = k_ticks_to_us_near64(start_time - end_time);
+    total_cycles = k_ticks_to_us_near64(end_time - start_time);
     printk("Setup cycles: %" PRId64 "\n", total_cycles);
   #endif
   
@@ -374,7 +374,7 @@ int main(void) {
 
     #ifdef TEST_MAIN_LOOP
       end_time = k_uptime_ticks();
-      total_cycles = k_ticks_to_us_near64(start_time - end_time);
+      total_cycles = k_ticks_to_us_near64(end_time - start_time);
       printk("Loop run %u: %" PRId64 "\n", rotation_counter, total_cycles);
     #endif
   }

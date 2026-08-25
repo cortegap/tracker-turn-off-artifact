@@ -5,7 +5,6 @@
 #include <string.h>
 
 #include <uECC.h>
-// #include <aes.h>
 #include <bn.h>
 
 #include <zephyr/sys/byteorder.h>

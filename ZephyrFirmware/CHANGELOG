@@ -1,7 +1,0 @@
-AUG 4 -- 
-update README to match our stuff, remove things unsure? (todo, later) 
-add instructions to view log. 
-Also wrote down what we tested on
-
-Updated prj.config to support multiple ids and  enable the MBEDTLS library
-updated makefile & readme to support various variations

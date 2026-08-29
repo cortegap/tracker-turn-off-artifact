@@ -231,7 +231,6 @@ ZephyrFirmware/app/micro-ecc/
 ZephyrFirmware/app/tiny-AES-c/
 ZephyrFirmware/app/tiny-bignum-c/
 ZephyrFirmware/app/crypto-algorithms/
-ZephyrFirmware/app/monocypher/
 ZephyrFirmware/app/old/
 
 screenlog*

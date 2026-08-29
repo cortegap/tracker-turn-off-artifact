@@ -1,8 +1,8 @@
 # Find My Device Zephyr Firmware
 
-**Note:** As a starting point, we used code from Leon Böttger's [`GoogleFindMyTools/ZephyrFirmware`](https://github.com/leonboe1/GoogleFindMyTools/tree/d46e9528578015b51d3b84dd91bf8f16e9ab850f/ZephyrFirmware), which is licensed under the GNU General Public License v3.0 (see [`LICENSE`](LICENSE)). We also used a [DULT](https://www.ietf.org/archive/id/draft-ietf-dult-accessory-protocol-00.html) implementation by Nordic Semiconductor
+**Note:** As a starting point, we used code from Leon Böttger's [`GoogleFindMyTools/ZephyrFirmware`](https://github.com/leonboe1/GoogleFindMyTools/tree/d46e9528578015b51d3b84dd91bf8f16e9ab850f/ZephyrFirmware), which is licensed under the GNU General Public License v3.0 (see [`LICENSE`](../LICENSE)). We also used a [DULT](https://www.ietf.org/archive/id/draft-ietf-dult-accessory-protocol-00.html) implementation by Nordic Semiconductor
 [`sdk-nrf/subsys/dult`](https://github.com/nrfconnect/sdk-nrf/tree/0e0ed65f0379107ea2902963d786445b0dd0b66b/subsys/dult) and include its license in 
-[`LICENSE-nordic`](LICENSE-nordic). Importantly, the license establishes that their code, hence this code, can only be used in Nordic products (such as nRF52).
+[`LICENSE-nordic`](../LICENSE-nordic). Importantly, the license establishes that their code, hence this code, can only be used in Nordic products (such as nRF52).
 
 ## Installation
 

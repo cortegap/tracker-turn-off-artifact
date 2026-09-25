@@ -56,7 +56,6 @@ bool disabled = false;
 
 struct oftt_epoch {
   bt_addr_le_t mac;
-  uint8_t mask;
   uint8_t k_epoch[EIK_LEN];
 };
 
@@ -91,7 +90,6 @@ typedef struct __attribute__((packed)) {
   uint8_t frame_type;
   uint8_t eid[20];
   uint8_t hashed_flags;
-  uint8_t extra_counter;
 } fmdn_service_data_t;
 
 fmdn_flags_data_t fmdn_flags_data = {.flags_data = 0x06};
@@ -110,7 +108,6 @@ static void rotate_ad(uint8_t counter) {
     LOG_ERR("EID generation failed (err %d)\n", err);
     return;
   }
-  fmdn_service_data.extra_counter = (counter + epochs[current_epoch].mask) % 256;
 
   // For debugging
   // char eid_hex[41];
@@ -191,22 +188,22 @@ static void verify_signature(const uint8_t *proof, size_t len){
 
   psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
   psa_hash_setup(&op, PSA_ALG_SHA_256);
-  uint8_t shift = (*start_idx - epochs[epoch_id].mask + 256) % 256;
   int fail = 0;
 
-  for (uint8_t i = 0; i < ROTATION_COUNTER_MAX; i++) {
-    if (ind_vector[i / 8] & (1 << (7 - (i % 8)))) {
-      uint8_t j = (i + shift) % ROTATION_COUNTER_MAX;
-      err = generate_eid(j * ROTATION_PERIOD_SECONDS, eid);
-      if (err) {
-        LOG_ERR("EID generation failed (err %d)\n", err);
-        psa_hash_abort(&op);
-        fail = 1;
-        break;
-      }
-      psa_hash_update(&op, eid, EID_LEN);
-    }
-  }
+  // TODO
+  // for (uint8_t i = 0; i < ROTATION_COUNTER_MAX; i++) {
+  //   if (ind_vector[i / 8] & (1 << (7 - (i % 8)))) {
+  //     uint8_t j = (i + shift) % ROTATION_COUNTER_MAX;
+  //     err = generate_eid(j * ROTATION_PERIOD_SECONDS, eid);
+  //     if (err) {
+  //       LOG_ERR("EID generation failed (err %d)\n", err);
+  //       psa_hash_abort(&op);
+  //       fail = 1;
+  //       break;
+  //     }
+  //     psa_hash_update(&op, eid, EID_LEN);
+  //   }
+  // }
 
   if (epoch_id != current_epoch) {
     err = rotate_epoch_key(epoch_ctr, tmp_key);
@@ -298,7 +295,6 @@ int main(void) {
 
   memcpy(epochs[current_epoch].k_epoch, epoch_key, EIK_LEN);
 
-  sys_rand_get(&epochs[current_epoch].mask, sizeof(epochs[current_epoch].mask));
   rotate_ad(rotation_counter);
 
   err = bt_enable(NULL);
@@ -356,7 +352,6 @@ int main(void) {
       }
 
       current_epoch = (current_epoch == 1)? 0: 1;
-      sys_rand_get(&epochs[current_epoch].mask, sizeof(epochs[current_epoch].mask));
       bt_id_get(&addr, &count);
       bt_addr_le_copy(&epochs[current_epoch].mac, &addr);
       

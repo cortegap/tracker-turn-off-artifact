@@ -6,33 +6,33 @@ from global_variables import THRESH, GOOGLE_UUID, DULT_SERVICE, NON_OWNER_CHARAC
 
 connected_set = set()
 unknown_devices = defaultdict(set)
-first_idx = defaultdict(None)
-mac_to_idx_vector = {}
+# first_idx = defaultdict(None)
+# mac_to_idx_vector = {}
 
 def prepare_proof(mac_addr: str):
-    keys = b"".join(bytes.fromhex(pk)
-                for _, pk in sorted(unknown_devices[mac_addr], key=lambda i: i[0])
-            )
+    sorted_keys = sorted(unknown_devices[mac_addr])[:THRESH]
+    keys = b"".join(bytes.fromhex(pk) for pk in sorted_keys)
+    keys_prefixes = b"".join(bytes.fromhex(pk[:8]) for pk in sorted_keys)
     h = sha256()
     h.update(keys)
     proof_hash = h.digest()[:20]
-    idx_string = "".join(mac_to_idx_vector[mac_addr])
-    idx_vec = int(idx_string, 2).to_bytes(12, 'big')
+    # idx_string = "".join(mac_to_idx_vector[mac_addr])
+    # idx_vec = int(idx_string, 2).to_bytes(12, 'big')
     # print(keys)
     # print(proof_hash)
-    proof = (idx_vec, proof_hash)
+    proof = (keys_prefixes, proof_hash)
     return proof
 
 def process_ad(mac_addr: str, ble_ad: str):
-    assert(len(ble_ad) == 46)
-    if mac_addr not in first_idx or first_idx[mac_addr] == None:
-        first_idx[mac_addr] = int(ble_ad[-2:],16)
-    idx = (int(ble_ad[-2:],16) - first_idx[mac_addr]) % 256
-    k = ble_ad[2:-4]
-    if mac_addr not in mac_to_idx_vector:
-        mac_to_idx_vector[mac_addr] = ['0'] * 96
-    mac_to_idx_vector[mac_addr][idx] = '1'
-    return idx, k
+    assert(len(ble_ad) == 44)
+    # if mac_addr not in first_idx or first_idx[mac_addr] == None:
+    #     first_idx[mac_addr] = int(ble_ad[-2:],16)
+    # idx = (int(ble_ad[-2:],16) - first_idx[mac_addr]) % 256
+    k = ble_ad[2:-2]
+    # if mac_addr not in mac_to_idx_vector:
+    #     mac_to_idx_vector[mac_addr] = ['0'] * 96
+    # mac_to_idx_vector[mac_addr][idx] = '1'
+    return k
 
 def notification_callback(sender: bleak.BleakGATTCharacteristic, data: bytearray):
     print(f"{sender}: {data.hex()}")
@@ -54,9 +54,9 @@ async def ble_connect_play_sound(device: bleak.BLEDevice):
         print(f'connect failed for {device.address}: {e}')
     finally:
         unknown_devices[device.address]=set()
-        mac_to_idx_vector[device.address] = ['0'] * 96
+        # mac_to_idx_vector[device.address] = ['0'] * 96
         connected_set.remove(device.address)
-        first_idx[device.address] = None
+        # first_idx[device.address] = None
 
 async def ble_connect_turn_off(device: bleak.BLEDevice, proof: list):
     try:
@@ -66,16 +66,16 @@ async def ble_connect_turn_off(device: bleak.BLEDevice, proof: list):
                 return
             await client.start_notify(NON_OWNER_CHARACTERISTIC_UUID, notification_callback)
             mac = bytearray.fromhex(HARDCODED_MAC)
-            first_idx_val = bytes([first_idx[device.address]])
-            msg = TURNOFF_PROOF + mac + proof[0] + first_idx_val + proof[1]
+            # first_idx_val = bytes([first_idx[device.address]])
+            msg = TURNOFF_PROOF + mac + proof[0] + proof[1]
             await client.write_gatt_char(NON_OWNER_CHARACTERISTIC_UUID, msg, True)
     except Exception as e:
         print(f'connect failed for {device.address}: {e}')
     finally:
         unknown_devices[device.address]=set()
-        mac_to_idx_vector[device.address] = ['0'] * 96
+        # mac_to_idx_vector[device.address] = ['0'] * 96
         connected_set.remove(device.address)
-        first_idx[device.address] = None
+        # first_idx[device.address] = None
 
 def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.AdvertisementData):
     # Filtering by Google product to handle the extra bit
@@ -83,13 +83,13 @@ def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.Advert
         return
     if device.address in connected_set:
         return
-    if len(advertisement_data.service_data[GOOGLE_UUID]) != 23 \
+    if len(advertisement_data.service_data[GOOGLE_UUID]) != 22 \
         or (advertisement_data.service_data[GOOGLE_UUID][0] != LOST_MODE\
         and advertisement_data.service_data[GOOGLE_UUID][0] != DISABLED_MODE):
         return
     tag_state = advertisement_data.service_data[GOOGLE_UUID][0]
-    idx, k = process_ad(device.address, advertisement_data.service_data[GOOGLE_UUID].hex())
-    unknown_devices[device.address].add((idx, k))
+    k = process_ad(device.address, advertisement_data.service_data[GOOGLE_UUID].hex())
+    unknown_devices[device.address].add(k)
     if len(unknown_devices[device.address]) < THRESH and tag_state != DISABLED_MODE:
         return
     elif len(unknown_devices[device.address]) >= THRESH:
@@ -106,8 +106,8 @@ def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.Advert
             asyncio.create_task(ble_connect_turn_off(device, proof))
         else:
             unknown_devices[device.address] = set()
-            mac_to_idx_vector[device.address] = ['0'] * 96
-            first_idx[device.address] = None
+            # mac_to_idx_vector[device.address] = ['0'] * 96
+            # first_idx[device.address] = None
             return 
     else:
         v = input(f"An unknown disabled device {device.address} has been detected near you\n\

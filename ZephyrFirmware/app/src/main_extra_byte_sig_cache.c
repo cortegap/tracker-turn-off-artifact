@@ -45,9 +45,12 @@ static bool disabled = false;
 #define ROTATION_PERIOD_MINUTES 1
 
 #define PROOF_MAC_LEN 6
-#define PROOF_VEC_LEN 12
+// #define PROOF_VEC_LEN 12
 #define PROOF_SIG_LEN 64
-#define PROOF_IDX_LEN 1
+#define PREFIX_LEN 4
+#define THRESHOLD 8
+#define PROOF_LEN (PREFIX_LEN * THRESHOLD)
+#define MAX_CANDIDATES 2
 
 #define TAG_ID_LEN 12
 #define EIK_LEN 32
@@ -168,9 +171,10 @@ static void sound_stop(void)
 
 static void verify_signature(const uint8_t *proof, size_t len){
   const uint8_t *mac = proof;
-  const uint8_t *ind_vector = proof + PROOF_MAC_LEN;
-  const uint8_t *start_idx = proof + PROOF_MAC_LEN + PROOF_VEC_LEN;
-  const uint8_t *signature = proof + PROOF_MAC_LEN + PROOF_VEC_LEN + PROOF_IDX_LEN;
+  const uint8_t *proof_prefixes = proof + PROOF_MAC_LEN;
+  // const uint8_t *ind_vector = proof + PROOF_MAC_LEN;
+  // const uint8_t *start_idx = proof + PROOF_MAC_LEN + PROOF_VEC_LEN;
+  const uint8_t *signature = proof + PROOF_MAC_LEN + PROOF_LEN;
 
   int epoch_id = -1;
   if (memcmp(epochs[current_epoch].mac.a.val, mac, 6) == 0) {
@@ -184,30 +188,68 @@ static void verify_signature(const uint8_t *proof, size_t len){
     return;
   }
 
-  psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
-  psa_hash_setup(&op, PSA_ALG_SHA_256);
-  // TODO
-  // for (uint8_t i = 0; i < ROTATION_COUNTER_MAX; i++) {
-  //   if (ind_vector[i / 8] & (1 << (7 - (i % 8)))) {
-  //     uint8_t j = (i + shift) % ROTATION_COUNTER_MAX;
-  //     psa_hash_update(&op, epochs[epoch_id].eid[j], EID_LEN);
-  //   }
-  // }
-  
+  int fail = 0;
+  int match = 0;
+
+  static uint8_t prefix_matches[THRESHOLD][MAX_CANDIDATES];
+  uint8_t n_matches[THRESHOLD];
+
+  uint8_t match_vec[THRESHOLD] = {0};
+  if (!fail) {
+    for (int t = 0; t < THRESHOLD; t++) {
+      n_matches[t] = 0;
+      for (int i = 0; i < ROTATION_COUNTER_MAX; i++) {
+          if (memcmp(proof_prefixes + t * PREFIX_LEN, epochs[epoch_id].eid[i], PREFIX_LEN) == 0 &&
+              n_matches[t] < MAX_CANDIDATES) {
+              prefix_matches[t][n_matches[t]++] = i;
+          }
+      }
+      if (n_matches[t] == 0) {
+          LOG_ERR("prefix %d matched no EID", t);
+          fail = 1;
+      }
+    }
+  }
+
   uint8_t sha_out[32];
   size_t hash_length;
-  psa_hash_finish(&op, sha_out, sizeof(sha_out), &hash_length);
+  while (!match && !fail) {
+    psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
+    if (psa_hash_setup(&op, PSA_ALG_SHA_256) != PSA_SUCCESS) {
+      fail = 1;
+      break;
+    }
 
-  // LOG_HEXDUMP_INF(msg, msg_len, "msg");
-  // LOG_HEXDUMP_INF(vk, 32, "vk");
-  // LOG_HEXDUMP_INF(signature, 64, "sig");
+    for (int t = 0; t < THRESHOLD; t++) {
+      psa_hash_update(&op, epochs[epoch_id].eid[prefix_matches[t][match_vec[t]]], EID_LEN);
+    }
 
-  int err = crypto_ed25519_check(signature, vk, sha_out, 32);
-  if (err != 0) {
-    LOG_ERR("Signature verification failed");
+    if (psa_hash_finish(&op, sha_out, sizeof(sha_out), &hash_length) == PSA_SUCCESS &&
+        crypto_ed25519_check(signature, vk, sha_out, 32) == 0) {
+        match = 1;
+        break;
+    }
+
+    int t = THRESHOLD - 1;
+    while (t >= 0) {
+      if (n_matches[t] > match_vec[t] + 1)  {
+        match_vec[t] += 1;
+        break;
+      }
+      match_vec[t] = 0;
+      t -=1;
+    }
+
+    if (t < 0) { 
+      fail = 1;
+      break;
+    }
+  }
+
+  if (fail == 1) {
     dult_bt_anos_turnoff_proof_output(false, NULL, 0);
     return;
-  } 
+  }
 
   uint8_t secret[TURNOFF_RESP_LEN];
   memcpy(secret, tag_id, TAG_ID_LEN);

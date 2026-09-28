@@ -42,9 +42,13 @@ static bool disabled = false;
 #define ROTATION_PERIOD_MINUTES 1
 
 #define PROOF_MAC_LEN 6
-#define PROOF_VEC_LEN 12
+// #define PROOF_VEC_LEN 12
 #define PROOF_HASH_LEN 20
-#define PROOF_IDX_LEN 1
+#define PREFIX_LEN 4
+#define THRESHOLD 8
+#define PROOF_LEN (PREFIX_LEN * THRESHOLD)
+#define MAX_CANDIDATES 2
+// #define PROOF_IDX_LEN 1
 
 #define TAG_ID_LEN 12
 #define EIK_LEN 32
@@ -160,9 +164,9 @@ static void verify_hash(const uint8_t *proof, size_t len){
   int err;
   uint8_t eid[20];
   const uint8_t *mac = proof;
-  const uint8_t *ind_vector = proof + PROOF_MAC_LEN;
-  const uint8_t *start_idx = proof + PROOF_MAC_LEN + PROOF_VEC_LEN;
-  const uint8_t *hash = proof + PROOF_MAC_LEN + PROOF_VEC_LEN + PROOF_IDX_LEN;
+  const uint8_t *proof_prefixes = proof + PROOF_MAC_LEN;
+  // const uint8_t *start_idx = proof + PROOF_MAC_LEN + PROOF_VEC_LEN;
+  const uint8_t *hash = proof + PROOF_MAC_LEN + PROOF_LEN;
   uint8_t tmp_key[32];
 
   int epoch_id = -1;
@@ -182,31 +186,79 @@ static void verify_hash(const uint8_t *proof, size_t len){
     return;
   }
 
-  psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
-  psa_hash_setup(&op, PSA_ALG_SHA_256);
   int fail = 0;
+  int match = 0;
 
-  // TODO
-  // for (uint8_t i = 0; i < ROTATION_COUNTER_MAX; i++) {
-  //   if (ind_vector[i / 8] & (1 << (7 - (i % 8)))) {
-  //     uint8_t j = (i + shift) % ROTATION_COUNTER_MAX;
-  //     err = generate_eid(j * ROTATION_PERIOD_SECONDS, eid);
-  //     if (err) {
-  //       LOG_ERR("EID generation failed (err %d)\n", err);
-  //       psa_hash_abort(&op);
-  //       fail = 1;
-  //       break;
-  //     }
-  //     psa_hash_update(&op, eid, EID_LEN);
-  //   }
-  // }
+  static uint8_t keys[ROTATION_COUNTER_MAX][EID_LEN];
+  for (uint8_t i = 0; i < ROTATION_COUNTER_MAX; i++) {
+    err = generate_eid(i * ROTATION_PERIOD_SECONDS, keys[i]);
+      if (err) {
+        LOG_ERR("EID generation failed (err %d)\n", err);
+        fail = 1;
+        break;
+      }
+  }
+
+  static uint8_t prefix_matches[THRESHOLD][MAX_CANDIDATES];
+  uint8_t n_matches[THRESHOLD];
+
+  uint8_t match_vec[THRESHOLD] = {0};
+  if (!fail) {
+    for (int t = 0; t < THRESHOLD; t++) {
+      n_matches[t] = 0;
+      for (int i = 0; i < ROTATION_COUNTER_MAX; i++) {
+          if (memcmp(proof_prefixes + t * PREFIX_LEN, keys[i], PREFIX_LEN) == 0 &&
+              n_matches[t] < MAX_CANDIDATES) {
+              prefix_matches[t][n_matches[t]++] = i;
+          }
+      }
+      if (n_matches[t] == 0) {
+          LOG_ERR("prefix %d matched no EID", t);
+          fail = 1;
+      }
+    }
+  }
+
+  uint8_t sha_out[32];
+  size_t hash_length;
+  while (!match && !fail) {
+    psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
+    if (psa_hash_setup(&op, PSA_ALG_SHA_256) != PSA_SUCCESS) {
+      fail = 1;
+      break;
+    }
+
+    for (int t = 0; t < THRESHOLD; t++) {
+      psa_hash_update(&op, keys[prefix_matches[t][match_vec[t]]], EID_LEN);
+    }
+
+    if (psa_hash_finish(&op, sha_out, sizeof(sha_out), &hash_length) == PSA_SUCCESS &&
+        memcmp(sha_out, hash, PROOF_HASH_LEN) == 0) {
+        match = 1;
+        break;
+    }
+
+    int t = THRESHOLD - 1;
+    while (t >= 0) {
+      if (n_matches[t] > match_vec[t] + 1)  {
+        match_vec[t] += 1;
+        break;
+      }
+      match_vec[t] = 0;
+      t -=1;
+    }
+
+    if (t < 0) { 
+      fail = 1;
+      break;
+    }
+  }
 
   if (epoch_id != current_epoch) {
     err = rotate_epoch_key(epoch_ctr, tmp_key);
     if (err) { 
       LOG_ERR("Key reset failed (err %d)\n", err);
-      dult_bt_anos_turnoff_proof_output(false, NULL, 0);
-      return; 
+      fail = 1;
     }
   }
 
@@ -214,21 +266,11 @@ static void verify_hash(const uint8_t *proof, size_t len){
     dult_bt_anos_turnoff_proof_output(false, NULL, 0);
     return;
   }
-  
-  uint8_t sha_out[32];
-  size_t hash_length;
-  psa_hash_finish(&op, sha_out, sizeof(sha_out), &hash_length);
 
   // LOG_HEXDUMP_INF(ind_vector, PROOF_VEC_LEN, "index vector");
   // LOG_HEXDUMP_INF(start_idx, PROOF_IDX_LEN, "index start");
   // LOG_HEXDUMP_INF(hash, 20, "hash in");
   // LOG_HEXDUMP_INF(sha_out, 32, "hash out");
-
-  if (memcmp(sha_out, hash, PROOF_HASH_LEN) != 0) {
-    LOG_ERR("Hash verification failed");
-    dult_bt_anos_turnoff_proof_output(false, NULL, 0);
-    return;
-  }
 
   uint8_t secret[TURNOFF_RESP_LEN];
   memcpy(secret, tag_id, TAG_ID_LEN);

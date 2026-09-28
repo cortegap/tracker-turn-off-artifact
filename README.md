@@ -98,9 +98,9 @@ To measure the memory, we used the values displayed when compiling each of the f
 
 * For both *signature* variants, leave the config file as is. In case you modify it first to try the other variants, the original values are:
 ```
-CONFIG_BT_L2CAP_TX_MTU=88
-CONFIG_BT_BUF_ACL_TX_SIZE=92
-CONFIG_BT_BUF_ACL_RX_SIZE=92
+CONFIG_BT_L2CAP_TX_MTU=107
+CONFIG_BT_BUF_ACL_TX_SIZE=111
+CONFIG_BT_BUF_ACL_RX_SIZE=111
 ```
 * For the hash variants, change the following values:
 ```

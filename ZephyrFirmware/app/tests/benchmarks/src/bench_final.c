@@ -32,7 +32,6 @@ int main(void) {
     uint64_t start_time, end_time, total_k_time;
 
     printk("Starting epoch rotation measurements\n");
-    uint8_t mask;
     uint8_t k_epoch[32];
     uint8_t epoch_key[32];
 
@@ -48,7 +47,6 @@ int main(void) {
 
         start_time = k_uptime_ticks();
         err = rotate_epoch_key(i, k_epoch);
-        sys_rand_get(&mask, sizeof(mask));
         memcpy(epoch_key, k_epoch, EIK_LEN);
         end_time =  k_uptime_ticks();
 

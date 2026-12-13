@@ -10,31 +10,25 @@ connected_set = set()
 
 stop = asyncio.Event()
 
-def prepare_proof(mask: int, pk: str):
-    print("pk:", pk)
-    key_rotation = False
-    base_mask = -1
-    for k, v in all_keys_0.items():
+def prepare_proof(pk: str):
+    key_epoch = -1
+    for _, v in all_keys_0.items():
         if v == pk:
-            base_mask = int((mask - (k/16)) % 256)
+            key_epoch = 0
             break
 
-    if base_mask == -1:
-        for k, v in all_keys_1.items():
+    if key_epoch == -1:
+        for _, v in all_keys_1.items():
             if v == pk:
-                base_mask = int((mask - (k/16)) % 256)
-                key_rotation = True
+                key_epoch = 1
                 print("key rotation!")
                 break
 
-    if base_mask == -1:
+    if key_epoch == -1:
         return None
 
-    idx_string = '1' * THRESHOLD + '0' * (96 - THRESHOLD)
-    idx_vec = int(idx_string, 2).to_bytes(12, 'big')
-
     keys = []
-    if key_rotation:
+    if key_epoch == 1:
         for i in range(0, 16 * THRESHOLD, 16):
             keys.append(all_keys_1[i])
     else:
@@ -42,18 +36,18 @@ def prepare_proof(mask: int, pk: str):
             keys.append(all_keys_0[i])  
 
     keys_bytes = b"".join(bytes.fromhex(key) for key in keys)
+    keys_prefixes = b"".join(bytes.fromhex(pk[:8]) for pk in keys)
     h = sha256()
     h.update(keys_bytes)
     proof_hash = h.digest()[:20]
 
-    proof = (base_mask, idx_vec, proof_hash, key_rotation)
+    proof = (keys_prefixes, proof_hash, key_epoch)
     return proof
 
-def extract_mask_and_key(ble_ad: str):
-    assert(len(ble_ad) == 46)
-    mask = int(ble_ad[-2:],16)
-    k = ble_ad[2:-4]
-    return mask, k
+def extract_key(ble_ad: str):
+    assert(len(ble_ad) == 44)
+    k = ble_ad[2:-2]
+    return k
 
 def notification_callback(sender: bleak.BleakGATTCharacteristic, data: bytearray):
     print(f"{sender}: {data.hex()}")
@@ -71,12 +65,11 @@ async def ble_connect_turn_off(device: bleak.BLEDevice, proof: list):
             if client.services.get_service(DULT_SERVICE) is None:
                 return
             await client.start_notify(NON_OWNER_CHARACTERISTIC_UUID, notification_callback)
-            if proof[3]:
+            if proof[2]:
                 mac = bytearray.fromhex(MAC_EPOCH_1)
             else:
                 mac = bytearray.fromhex(MAC_EPOCH_0)
-            first_idx_val = bytes([proof[0]])
-            msg = TURNOFF_PROOF + mac + proof[1] + first_idx_val + proof[2]
+            msg = TURNOFF_PROOF + mac + proof[0] + proof[1]
             await client.write_gatt_char(NON_OWNER_CHARACTERISTIC_UUID, msg, True)
     except Exception as e:
         print(f'connect failed for {device.address}: {e}')
@@ -93,11 +86,11 @@ def detection_callback(device: bleak.BLEDevice, advertisement_data: bleak.Advert
         return
     if device.address in connected_set:
         return
-    if len(advertisement_data.service_data[GOOGLE_UUID]) != 23 or advertisement_data.service_data[GOOGLE_UUID][0] != 0x41:
+    if len(advertisement_data.service_data[GOOGLE_UUID]) != 22 or advertisement_data.service_data[GOOGLE_UUID][0] != 0x41:
         return
-    mask, k = extract_mask_and_key(advertisement_data.service_data[GOOGLE_UUID].hex())
+    k = extract_key(advertisement_data.service_data[GOOGLE_UUID].hex())
     connected_set.add(device.address)
-    proof = prepare_proof(mask, k)
+    proof = prepare_proof(k)
     if proof == None:
         connected_set.remove(device.address)
         return
@@ -108,7 +101,7 @@ async def main():
         await asyncio.Event().wait()
 
 parser = argparse.ArgumentParser()
-parser.add_argument("-t", "--threshold", dest = "th", type=int, default = 96, help="Threshold")
+parser.add_argument("-t", "--threshold", dest = "th", type=int, default = 1, help="Threshold")
 parser.add_argument("-n", "--iterations", dest = "iter", type=int, default = 100, help="Number of iterations")
 args = parser.parse_args()
 

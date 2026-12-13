@@ -49,6 +49,7 @@ static bool disabled = false;
 #define PROOF_SIG_LEN 64
 #define PREFIX_LEN 4
 #define THRESHOLD 8
+#define THETA_MAX 54
 #define PROOF_LEN (PREFIX_LEN * THRESHOLD)
 #define MAX_CANDIDATES 2
 
@@ -170,11 +171,19 @@ static void sound_stop(void)
 }
 
 static void verify_signature(const uint8_t *proof, size_t len){
+  uint8_t theta = (len - PROOF_MAC_LEN - PROOF_SIG_LEN) / PREFIX_LEN;
+  if (theta < THRESHOLD || theta > THETA_MAX ||
+      len != PROOF_MAC_LEN + theta * PREFIX_LEN + PROOF_SIG_LEN) {
+      LOG_ERR("Invalid threshold length\n");
+      dult_bt_anos_turnoff_proof_output(false, NULL, 0);
+      return; 
+  }
+
   const uint8_t *mac = proof;
   const uint8_t *proof_prefixes = proof + PROOF_MAC_LEN;
   // const uint8_t *ind_vector = proof + PROOF_MAC_LEN;
   // const uint8_t *start_idx = proof + PROOF_MAC_LEN + PROOF_VEC_LEN;
-  const uint8_t *signature = proof + PROOF_MAC_LEN + PROOF_LEN;
+  const uint8_t *signature = proof + PROOF_MAC_LEN + theta * PREFIX_LEN;
 
   int epoch_id = -1;
   if (memcmp(epochs[current_epoch].mac.a.val, mac, 6) == 0) {
@@ -191,12 +200,12 @@ static void verify_signature(const uint8_t *proof, size_t len){
   int fail = 0;
   int match = 0;
 
-  static uint8_t prefix_matches[THRESHOLD][MAX_CANDIDATES];
-  uint8_t n_matches[THRESHOLD];
+  uint8_t prefix_matches[theta][MAX_CANDIDATES];
+  uint8_t n_matches[theta];
 
-  uint8_t match_vec[THRESHOLD] = {0};
+  uint8_t match_vec[THETA_MAX] = {0};
   if (!fail) {
-    for (int t = 0; t < THRESHOLD; t++) {
+    for (int t = 0; t < theta; t++) {
       n_matches[t] = 0;
       for (int i = 0; i < ROTATION_COUNTER_MAX; i++) {
           if (memcmp(proof_prefixes + t * PREFIX_LEN, epochs[epoch_id].eid[i], PREFIX_LEN) == 0 &&
@@ -220,7 +229,7 @@ static void verify_signature(const uint8_t *proof, size_t len){
       break;
     }
 
-    for (int t = 0; t < THRESHOLD; t++) {
+    for (int t = 0; t < theta; t++) {
       psa_hash_update(&op, epochs[epoch_id].eid[prefix_matches[t][match_vec[t]]], EID_LEN);
     }
 
@@ -230,7 +239,7 @@ static void verify_signature(const uint8_t *proof, size_t len){
         break;
     }
 
-    int t = THRESHOLD - 1;
+    int t = theta - 1;
     while (t >= 0) {
       if (n_matches[t] > match_vec[t] + 1)  {
         match_vec[t] += 1;

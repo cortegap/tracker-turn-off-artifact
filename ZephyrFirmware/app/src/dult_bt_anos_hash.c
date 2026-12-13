@@ -71,12 +71,15 @@ enum anos_turnoff_state {
 	ANOS_TURNOFF_STATE_OFF,
 };
 
-#define THRESHOLD 8
+#define THRESHOLD 1
+#define THETA_MAX 54
+#define TURNOFF_PROOF_LEN_MIN (MAC_LEN + THRESHOLD * PREFIX_LEN + PROOF_HASH_LEN)
+#define TURNOFF_PROOF_LEN_MAX (MAC_LEN + THETA_MAX * PREFIX_LEN + PROOF_HASH_LEN)
+
 #define MAC_LEN 6
 #define PREFIX_LEN 4
 #define PROOF_HASH_LEN 20
 #define ANOS_CHRC_OPCODE_LEN	sizeof(uint16_t)
-#define TURNOFF_PROOF_LEN (MAC_LEN + THRESHOLD * PREFIX_LEN + PROOF_HASH_LEN) // 6B of MAC, 12B of vector id, 20B of hash
 #define TURNOFF_RESP_LEN 76 // 12B of tagID + 64B of two epoch keys
 #define ANOS_CHRC_OPERAND_LEN_MAX MAX(ANOS_CHRC_OPCODE_LEN + sizeof(uint16_t), TURNOFF_RESP_LEN)
 #define ANOS_CHRC_DATA_LEN_MAX	(ANOS_CHRC_OPCODE_LEN + ANOS_CHRC_OPERAND_LEN_MAX)
@@ -275,8 +278,10 @@ static int handle_sound_stop(struct bt_conn *conn,
 static int handle_turnoff_proof(struct bt_conn *conn, const struct bt_gatt_attr *attr, 
 			const uint8_t *proof, uint16_t proof_len) {
 
-	if (proof_len != TURNOFF_PROOF_LEN)
-    return command_response_send(conn, attr, ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_PROOF, ANOS_CHRC_CMD_RESPONSE_STATUS_INVALID_LENGTH);
+	if (proof_len < TURNOFF_PROOF_LEN_MIN || proof_len > TURNOFF_PROOF_LEN_MAX ||
+    	((proof_len - MAC_LEN - PROOF_HASH_LEN) % PREFIX_LEN) != 0) {
+    	return command_response_send(conn, attr, ANOS_CHRC_NON_OWNER_CONTROL_WRITE_OPCODE_TURNOFF_PROOF, ANOS_CHRC_CMD_RESPONSE_STATUS_INVALID_LENGTH);
+	}
 
 	enum anos_chrc_cmd_response_status response_status;
 
